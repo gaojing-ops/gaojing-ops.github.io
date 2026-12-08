@@ -174,6 +174,10 @@ dialog button:hover{background:var(--accent-hi)}
 /* Explicit disabled controls */
 .site-header nav button:disabled,.game-toolbar button:disabled{opacity:1;background:var(--surface);color:var(--dim);border:1px dashed var(--border-hi);box-shadow:none}
 
+/* Fit the entire desktop battle HUD above the fold during active expeditions */
+body.in-expedition .page-heading,body.in-expedition .game-switcher{display:none}
+body.in-expedition .page-shell{padding-top:12px}
+
 /* Fullscreen */
 #game-shell:fullscreen{background:#0b110f;overflow:auto;border:0;border-radius:0}
 #game-shell:fullscreen .camp-stage{height:calc(100dvh - 104px)}
@@ -191,12 +195,12 @@ dialog button:hover{background:var(--accent-hi)}
  .page-shell{padding:16px 12px 0}.page-heading{margin-bottom:14px}.page-heading h1{font-size:21px}.eyebrow{font-size:10px}.chapter-mark{display:none}
  .game-toolbar{padding:8px 12px;gap:8px;min-height:46px}.game-toolbar #status{font-size:12px}.toolbar-wave{display:none}
  .camp-stage{height:440px}.camp-copy{padding:20px 16px 40px}.camp-copy h2{font-size:30px;margin-bottom:12px}.camp-eyebrow{font-size:11px;letter-spacing:2px}.camp-description{font-size:14px;margin-bottom:22px}.primary-button{min-width:200px;min-height:48px;font-size:16px}.camp-start-note{font-size:12px}.camp-features{font-size:11px}.stage-coordinate{left:14px;right:14px;bottom:12px;font-size:10px}.stage-coordinate span:last-child{font-size:9px;letter-spacing:1px}
- .controls-bar{padding:8px 12px;gap:12px;font-size:11px}.controls-bar>span{gap:5px}.controls-bar kbd{padding:2px 5px;font-size:9px}.controls-bar>span:nth-child(4){display:none}.controls-bar .auto-attack{font-size:10.5px}
+ .controls-bar{display:none}
  .camp-selection,.camp-settings{padding:18px 14px}.panel-heading{margin-bottom:12px}.panel-heading h2{font-size:16px}.small-caps{font-size:9px}
- .hero-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.hero-card{flex-direction:column;text-align:center;gap:6px;padding:12px 6px;min-height:160px;justify-content:flex-start}.hero-portrait{width:64px;height:64px}.hero-card-copy{gap:3px;align-items:center}.hero-card strong{font-size:14px}.hero-card small{font-size:10.5px;line-height:1.45;max-width:100px}.hero-card-copy>span{font-size:10px}.hero-check{right:6px;top:6px;width:18px;height:18px;font-size:10px}
+ .hero-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.hero-card{flex-direction:column;text-align:center;gap:5px;padding:10px 4px;min-height:152px;justify-content:flex-start}.hero-portrait{width:62px;height:62px}.hero-card-copy{gap:3px;align-items:center;width:100%}.hero-card strong{font-size:13.5px}.hero-card small{font-size:10px;line-height:1.4;max-width:none}.hero-card-copy>span{font-size:9.5px;white-space:nowrap}.hero-check{right:5px;top:5px;width:17px;height:17px;font-size:9.5px}
  .hero-summary{gap:8px;padding:12px}.hero-summary p{font-size:12px;flex-basis:100%}.hero-summary>span{font-size:11px}
  .run-modes{gap:8px}.run-modes button{padding:12px 10px}.run-modes strong{font-size:14px}.run-modes span{font-size:11px;line-height:1.5}.subtle{font-size:12px}.curse-list{grid-template-columns:1fr}
- .camp-bottom{align-items:flex-start;gap:8px;font-size:12px}.camp-bottom>span{margin-left:0;flex-basis:100%}
+ .camp-bottom{align-items:center;gap:8px;font-size:12px}.camp-bottom>span{order:10;margin-left:0;flex-basis:100%;padding-top:4px;border-top:1px solid var(--border)}
  .page-footer{font-size:11px;gap:8px;margin:16px 2px 24px}.page-footer>span:nth-child(2){display:none}.scene-controls{padding:10px;gap:6px}.scene-controls button{font-size:12px;padding:7px 10px}
 }
 

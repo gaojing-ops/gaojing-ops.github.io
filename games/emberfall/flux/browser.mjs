@@ -60,7 +60,7 @@ export function mountFlux(runtime,platform){
  }
  window.addEventListener('resize',resize);document.addEventListener('fullscreenchange',resize);
  const camp=createCamp(runtime,platform,()=>{clearMovement();game.lastTime=null;last=null;signature='';syncControls();if(game.isRunning){canvas.focus({preventScroll:true});document.getElementById('game-shell')?.scrollIntoView?.({block:'start',behavior:'instant'});}});
- const folio=createFolio(runtime,platform,{togglePause,afterAction(){clearMovement();game.lastTime=null;last=null;signature='';syncControls();}});
+ const folio=createFolio(runtime,platform,{togglePause,restart(){camp.restart?.();},afterAction(){clearMovement();game.lastTime=null;last=null;signature='';syncControls();}});
  const idleEnabled=()=>!!(game.autoPlay&&game.autoUpgrade);
  const inBackground=()=>document.hidden||unfocused;
  const mayAdvance=()=>!suspended&&game.isRunning&&!game.isPaused&&game._tutorialStep<0&&sm.currentSceneName==='playing';
@@ -89,7 +89,12 @@ export function mountFlux(runtime,platform){
   if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(key)&&canPlay()){event.preventDefault();keys.add(key);return;}
   if((key==='p'||key==='escape')&&!event.repeat&&game.isRunning){event.preventDefault();togglePause();return;}
   if((key===' '||key==='e')&&canPlay()&&!event.target.closest?.('button,a')){event.preventDefault();if(!event.repeat){if(key==='e')game.skillSystem?.tryUse();else game.player.dash(Math.hypot(keyboardVector.x,keyboardVector.y)>.1?Math.atan2(keyboardVector.y,keyboardVector.x):game.player.facingAngle);}}
-  if(/^[1-5]$/.test(key)&&sm.currentSceneName==='upgrade'&&!event.repeat){event.preventDefault();const option=sm.currentScene.options[Number(key)-1];if(option)chooseUpgrade(sm.currentScene,option);}
+  if(/^[1-5]$/.test(key)&&!event.repeat){
+   const idx=Number(key)-1;
+   if(sm.currentSceneName==='upgrade'){event.preventDefault();const option=sm.currentScene.options[idx];if(option)chooseUpgrade(sm.currentScene,option);}
+   else if(game.stageSystem?.state==='reward'&&idx<game.stageSystem.rewardOptions.length){event.preventDefault();game.stageSystem.applyReward(idx);syncControls();}
+   else if(game.bossRushMode?.state==='reward'&&idx<game.bossRushMode.rewardOptions.length){event.preventDefault();game.bossRushMode.selectReward(idx);syncControls();}
+  }
  }
  window.addEventListener('keydown',keydown);window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
  function returnToForeground(){

@@ -99,6 +99,6 @@ export function createCamp(runtime,platform,afterAction=()=>{}){
    if(!visible){destroy();return false;}
    if(!backdrop)backdrop=createCampBackdrop(background);
    refreshCurses();return true;
-  },destroy,
+  },restart(){startJourney();},destroy,
  };
 }

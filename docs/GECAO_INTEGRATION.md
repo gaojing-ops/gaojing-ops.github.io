@@ -101,8 +101,9 @@
    - 修复 `EventSystem.js` 中 `elite_challenge`、`monster_nest`、`boss_vanguard`、`void_hunt` 引用不存在的怪名（`OrcWarrior`、`CrystalGolem`、`Zombie`、`PoisonCrawler`、`EliteKnight`、`VoidHunter`）导致全部静默退化为小蝙蝠（`Bat`）的 Bug，替换为真实存在的精锐与巢穴怪种。
    - 修复 `Pickup.js` 与 `EventSystem.js` 移速增益字段名一致（`speedBonus`），并在 `Player.speed` 增加 `Number.isFinite` 防护。
 
-5. **UI 与战斗 HUD 精修（`flux.css`、`flux/folio.css`、`flux/theme.mjs`）**
-   - 营地首页、手札弹窗与战斗 HUD 升级为鎏金羊皮纸标题、双层古铜线框、玻璃拟态暗夜石板、玉石经验条、红宝石血条与快捷状态胶囊，桌面与移动端布局自适应。
+5. **UI 与战斗 HUD 精修（`flux.css`、`flux/folio.css`、`flux/theme.mjs`、`flux/camp.mjs`、`flux/folio.mjs`、`flux/browser.mjs`）**
+   - 全站切换为简洁现代的圆角扁平卡片体系与统一配色变量，同步覆盖营地首页、余烬诸神祈誓卡片、手札/成长面板、升级选卡（含稀有度/觉醒/神赐/放逐态分层配色与独立灯纹图标）及战斗内圆角扁平 HUD。
+   - 优化桌面与移动端实机体验：桌面进入战斗（`body.in-expedition`）自动收起顶部标题与游戏切换条，使完整战斗画布与底部武器/技能控件在 `1280×800` 首屏内无滚动完整展示；结算页「再赴长夜」支持直接一键重开；章节/连战赐福支持数字键 `1–3` 快选；移动端隐藏键鼠提示条、修复英雄卡片单字折行并将底部三枚胶囊按钮归组排布。
 
 6. **武器机制 Bug 修复与全角色/技能范围/刷怪/首领数值平衡（`Weapons.js`、`WeaponData.js`、`SkillSystem.js`、`SynergySystem.js`、`SpawnSystem.js`、`Player.js`、`Game.js`）**
    - **修复全武器隐形辐射光环 Bug**：`Weapons.js` 中 `this._radTickTimer` 补回 `if (this.id === 'radiation_field')` 守卫，消除所有武器无条件自带隐形近战辐射圈的漏洞，并为 `radiation_field` 本身赋予微减速与进化黑洞牵引吸血效果。
