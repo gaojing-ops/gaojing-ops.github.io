@@ -349,7 +349,12 @@ function drawArea(c,x,y,r,color,time=0,opacity=.18,details=true){
  if(details)for(let i=0;i<4;i++){const a=i*TAU/4+time*.06;gem(c,Math.cos(a)*r*.78,Math.sin(a)*r*.78,Math.min(7,r*.08),d.main,d.light);}
  c.restore();
 }
-function drawGem(c,x,y,size){c.save();gem(c,x,y,size,'#b7d976','#eff2bd');c.restore();}
+function drawGem(c,x,y,size){
+ if(typeof wx==='undefined'||!wx.createCanvas){c.save();gem(c,x,y,size,'#b7d976','#eff2bd');c.restore();return;}
+ let sprite=cache.get('gem:core');
+ if(!sprite){sprite=wx.createCanvas();sprite.width=sprite.height=32;const sc=sprite.getContext('2d');gem(sc,16,16,12,'#b7d976','#eff2bd');cache.set('gem:core',sprite);}
+ const d=size*2.6;c.drawImage(sprite,x-d*.5,y-d*.5,d,d);
+}
 const PICKUP_ICONS={magnet:'bell',bomb:'flame',potion:'flask',chest:'chest',evolution_core:'crystal',weapon_altar:'sword',merchant:'coin',grass:'leaf',teleporter:'rune',heal_shrine:'leaf',power_shrine:'sword',speed_shrine:'feather',shield_orb:'shield',xp_orb:'book',lucky_coin:'coin',trap:'thorn'};
 function drawPickupModel(c,x,y,type){
  c.save();oval(c,x,y+9,15,5,P.shadow);

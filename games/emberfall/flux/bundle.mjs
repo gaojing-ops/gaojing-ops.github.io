@@ -8249,7 +8249,12 @@ function drawArea(c,x,y,r,color,time=0,opacity=.18,details=true){
  if(details)for(let i=0;i<4;i++){const a=i*TAU/4+time*.06;gem(c,Math.cos(a)*r*.78,Math.sin(a)*r*.78,Math.min(7,r*.08),d.main,d.light);}
  c.restore();
 }
-function drawGem(c,x,y,size){c.save();gem(c,x,y,size,'#b7d976','#eff2bd');c.restore();}
+function drawGem(c,x,y,size){
+ if(typeof wx==='undefined'||!wx.createCanvas){c.save();gem(c,x,y,size,'#b7d976','#eff2bd');c.restore();return;}
+ let sprite=cache.get('gem:core');
+ if(!sprite){sprite=wx.createCanvas();sprite.width=sprite.height=32;const sc=sprite.getContext('2d');gem(sc,16,16,12,'#b7d976','#eff2bd');cache.set('gem:core',sprite);}
+ const d=size*2.6;c.drawImage(sprite,x-d*.5,y-d*.5,d,d);
+}
 const PICKUP_ICONS={magnet:'bell',bomb:'flame',potion:'flask',chest:'chest',evolution_core:'crystal',weapon_altar:'sword',merchant:'coin',grass:'leaf',teleporter:'rune',heal_shrine:'leaf',power_shrine:'sword',speed_shrine:'feather',shield_orb:'shield',xp_orb:'book',lucky_coin:'coin',trap:'thorn'};
 function drawPickupModel(c,x,y,type){
  c.save();oval(c,x,y+9,15,5,P.shadow);
@@ -9331,38 +9336,42 @@ class Game {
 			if (this._runSettled) return;
 		}
 
-		// ─── 敌人防重叠挤压（防止数十只怪叠在同一个像素点上像只有一只怪）───
-		if (enemyDt > 0) {
-			const len = this.enemies.length;
-			for (let i = 0; i < len; i++) {
-				const e1 = this.enemies[i];
-				if (!e1.active) continue;
-				const r1 = e1.radius || 10;
-				for (let j = i + 1; j < len; j++) {
-					const e2 = this.enemies[j];
-					if (!e2.active) continue;
-					const minDist = (r1 + (e2.radius || 10)) * 0.85;
-					const sdx = e2.x - e1.x;
-					if (sdx > minDist || sdx < -minDist) continue;
-					const sdy = e2.y - e1.y;
-					if (sdy > minDist || sdy < -minDist) continue;
-					const dSq = sdx * sdx + sdy * sdy;
-					if (dSq < minDist * minDist) {
-						if (dSq > 0.001) {
-							const d = Math.sqrt(dSq);
-							const overlap = (minDist - d) * 0.35;
-							const nx = (sdx / d) * overlap;
-							const ny = (sdy / d) * overlap;
-							e1.x -= nx;
-							e1.y -= ny;
-							e2.x += nx;
-							e2.y += ny;
-						} else {
-							const a = ((i * 7 + j * 13) % 16) * (Math.PI / 8);
-							e1.x -= fastCos(a) * 2;
-							e1.y -= fastSin(a) * 2;
-							e2.x += fastCos(a) * 2;
-							e2.y += fastSin(a) * 2;
+		// ─── 敌人防重叠挤压（基于空间网格同格局部推挤，O(N) 避免 O(N²) 掉帧）───
+		if (enemyDt > 0 && this.enemyGrid && this.enemyGrid.size > 0) {
+			for (const cell of this.enemyGrid.values()) {
+				const cLen = cell.length;
+				if (cLen < 2) continue;
+				const limit = cLen > 16 ? 16 : cLen;
+				for (let i = 0; i < limit; i++) {
+					const e1 = cell[i];
+					if (!e1.active) continue;
+					const r1 = e1.radius || 10;
+					for (let j = i + 1; j < limit; j++) {
+						const e2 = cell[j];
+						if (!e2.active) continue;
+						const minDist = (r1 + (e2.radius || 10)) * 0.85;
+						const sdx = e2.x - e1.x;
+						if (sdx > minDist || sdx < -minDist) continue;
+						const sdy = e2.y - e1.y;
+						if (sdy > minDist || sdy < -minDist) continue;
+						const dSq = sdx * sdx + sdy * sdy;
+						if (dSq < minDist * minDist) {
+							if (dSq > 0.001) {
+								const d = Math.sqrt(dSq);
+								const overlap = (minDist - d) * 0.35;
+								const nx = (sdx / d) * overlap;
+								const ny = (sdy / d) * overlap;
+								e1.x -= nx;
+								e1.y -= ny;
+								e2.x += nx;
+								e2.y += ny;
+							} else {
+								const a = ((i * 7 + j * 13) % 16) * (Math.PI / 8);
+								e1.x -= fastCos(a) * 2;
+								e1.y -= fastSin(a) * 2;
+								e2.x += fastCos(a) * 2;
+								e2.y += fastSin(a) * 2;
+							}
 						}
 					}
 				}
@@ -10550,7 +10559,7 @@ class Game {
 			if (!e.active) continue;
 			const gx = Math.floor(e.x / size);
 			const gy = Math.floor(e.y / size);
-			const key = gx + ',' + gy;
+			const key = (gx + 32768) * 65536 + (gy + 32768);
 			let cell = this.enemyGrid.get(key);
 			if (!cell) {
 				cell = this._cellPool.pop() || [];
@@ -10570,9 +10579,9 @@ class Game {
 		const maxGy = Math.floor((y + radius) / size);
 
 		for (let gx = minGx; gx <= maxGx; gx++) {
+			const rowKey = (gx + 32768) * 65536;
 			for (let gy = minGy; gy <= maxGy; gy++) {
-				const key = gx + ',' + gy;
-				const cell = this.enemyGrid.get(key);
+				const cell = this.enemyGrid.get(rowKey + (gy + 32768));
 				if (cell) {
 					for (const e of cell) {
 						if (e.active) result.push(e);
@@ -26993,9 +27002,38 @@ function glow(ctx,x,y,r,color,alpha=.3){ctx.save();ctx.globalAlpha*=alpha;const 
   function poly(ctx,points,color,stroke){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle=color;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke();}}
 
 class WorldScenery{
- constructor(){this.style='CyberGrid';this.chunks=new Map();this.props=[];this.fireflies=[];this.time=0;this.player=null;this.ground=null;}
+ constructor(){this.style='CyberGrid';this.chunks=new Map();this.propSprites=new Map();this.glowSprite=null;this.props=[];this.fireflies=[];this.time=0;this.player=null;this.ground=null;}
  get palette(){return PALETTES[this.style];}
- setStyle(style){style=PALETTES[style]?style:'CyberGrid';if(style===this.style)return;this.style=style;this.ground=null;this.chunks.clear();}
+ setStyle(style){style=PALETTES[style]?style:'CyberGrid';if(style===this.style)return;this.style=style;this.ground=null;this.chunks.clear();this.propSprites.clear();}
+ getPropSprite(type){
+  const key=this.style+':'+type;
+  let entry=this.propSprites.get(key);
+  if(entry)return entry;
+  if(typeof wx==='undefined'||!wx.createCanvas)return null;
+  const spec=type==='tree'?{w:96,h:136,ox:48,oy:114}:type==='pillar'?{w:68,h:76,ox:34,oy:60}:{w:60,h:48,ox:30,oy:34};
+  const c=makeCanvas(spec.w,spec.h),g=c.getContext('2d');
+  g.translate(spec.ox,spec.oy);
+  if(type==='tree'){
+   ellipse(g,6,6,37,15,'#08151070');
+   g.strokeStyle='#28352b';g.lineWidth=9;g.lineCap='round';g.beginPath();g.moveTo(0,3);g.lineTo(-2,-38);g.lineTo(5,-70);g.moveTo(-1,-25);g.lineTo(-19,-47);g.lineTo(-24,-61);g.moveTo(0,-35);g.lineTo(21,-53);g.stroke();
+   poly(g,[[-25,-48],[-11,-85],[1,-73],[10,-103],[27,-69],[39,-49],[20,-40],[-2,-50]],this.palette.tree[0]);
+   poly(g,[[-23,-49],[-9,-72],[3,-59],[15,-87],[26,-64],[34,-50],[15,-46]],this.palette.tree[1]);
+   g.strokeStyle='#3c5a3d';g.lineWidth=2;g.beginPath();g.moveTo(-5,-42);g.lineTo(-10,-55);g.moveTo(8,-59);g.lineTo(16,-70);g.stroke();
+  }else if(type==='rock'){
+   ellipse(g,3,4,21,9,'#07120e88');poly(g,[[-18,0],[-14,-14],[2,-21],[20,-9],[16,5],[-3,8]],'#39463c','#4a5747');poly(g,[[-14,-14],[2,-21],[20,-9],[0,-6]],'#4e5e4c');g.strokeStyle='#293a30';g.beginPath();g.moveTo(0,-6);g.lineTo(2,5);g.stroke();
+   ellipse(g,-8,-12,6,2,'#627b4a70');
+  }else{
+   ellipse(g,7,7,23,9,'#06141088');poly(g,[[-14,2],[-14,-46],[1,-51],[15,-45],[15,4],[0,9]],'#384a3e','#526252');poly(g,[[-14,-46],[1,-51],[15,-45],[0,-39]],'#657362');poly(g,[[0,-39],[15,-45],[15,4],[0,9]],'#293e33');g.strokeStyle='#67876c';g.lineWidth=1.5;g.beginPath();g.moveTo(-8,-30);g.lineTo(-3,-27);g.lineTo(-8,-19);g.lineTo(-3,-13);g.stroke();
+  }
+  entry={canvas:c,ox:spec.ox,oy:spec.oy};this.propSprites.set(key,entry);return entry;
+ }
+ getGlowSprite(){
+  if(this.glowSprite)return this.glowSprite;
+  if(typeof wx==='undefined'||!wx.createCanvas)return null;
+  const r=55,c=makeCanvas(r*2,r*2),g=c.getContext('2d');
+  glow(g,r,r,r,'#f6c979',.14);
+  this.glowSprite=c;return c;
+ }
  ensureCourtyard(){
   if(this.ground)return;
   const WORLD={w:2400,h:1800},terrain=makeCanvas(WORLD.w,WORLD.h),ground=terrain.getContext('2d');
@@ -27102,6 +27140,10 @@ class WorldScenery{
   const ambient=this.time,COLORS={amber:'#f6c979'};
     const {x,y,s,type}=o;ctx.save();ctx.translate(x,y);ctx.scale(s,s);
     if(this.player&&(type==='tree'||type==='pillar')&&Math.abs(this.player.x-x)<42*s&&this.player.y<y&&this.player.y>y-(type==='tree'?115:65)*s)ctx.globalAlpha*=.35;
+    if(type==='tree'||type==='rock'||type==='pillar'){
+      const sprite=this.getPropSprite(type);
+      if(sprite){ctx.drawImage(sprite.canvas,-sprite.ox,-sprite.oy);ctx.restore();return;}
+    }
     if(type==='tree'){
       ellipse(ctx,6,6,37,15,'#08151070');
       ctx.strokeStyle='#28352b';ctx.lineWidth=9;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(0,3);ctx.lineTo(-2,-38);ctx.lineTo(5,-70);ctx.moveTo(-1,-25);ctx.lineTo(-19,-47);ctx.lineTo(-24,-61);ctx.moveTo(0,-35);ctx.lineTo(21,-53);ctx.stroke();
@@ -27115,7 +27157,9 @@ class WorldScenery{
       ellipse(ctx,7,7,23,9,'#06141088');poly(ctx,[[-14,2],[-14,-46],[1,-51],[15,-45],[15,4],[0,9]],'#384a3e','#526252');poly(ctx,[[-14,-46],[1,-51],[15,-45],[0,-39]],'#657362');poly(ctx,[[0,-39],[15,-45],[15,4],[0,9]],'#293e33');ctx.strokeStyle='#67876c';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(-8,-30);ctx.lineTo(-3,-27);ctx.lineTo(-8,-19);ctx.lineTo(-3,-13);ctx.stroke();
     }else{
       ellipse(ctx,0,3,21,8,'#07120e99');poly(ctx,[[-15,-5],[-11,-13],[10,-13],[15,-5],[8,4],[-8,4]],'#536252');poly(ctx,[[-5,-5],[-5,-27],[5,-27],[5,-5]],'#495444');ellipse(ctx,0,-28,16,7,'#686b51');ellipse(ctx,0,-28,12,4,'#bb7546');
-      glow(ctx,0,-34,55,COLORS.amber,.14);const flick=Math.sin(ambient*8+x)*3;
+      const gs=this.getGlowSprite();
+      if(gs)ctx.drawImage(gs,-55,-89);else glow(ctx,0,-34,55,COLORS.amber,.14);
+      const flick=Math.sin(ambient*8+x)*3;
       poly(ctx,[[-8,-29],[-10,-41],[-3,-49],[0,-60-flick],[7,-45],[9,-34],[5,-28]],'#e59d51');poly(ctx,[[-4,-30],[-4,-43],[1,-49-flick],[5,-37],[3,-29]],'#ffe3a0');
       for(let i=0;i<3;i++){const t=(ambient*.5+i*.37)%1;ellipse(ctx,Math.sin(t*5+i)*9,-40-t*35,1.3,1.3,'#efca87'+Math.round((1-t)*180).toString(16).padStart(2,'0'));}
     }

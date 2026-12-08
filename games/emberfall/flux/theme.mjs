@@ -18,21 +18,43 @@ export function themeColor(value){
 }
 export function themedContext(ctx){
  if(!ctx||contexts.has(ctx))return contexts.get(ctx)||ctx;
+ const proto=Object.getPrototypeOf(ctx);
+ const dFill=proto&&Object.getOwnPropertyDescriptor(proto,'fillStyle');
+ if(dFill?.set&&dFill?.get){
+  const wrapColor=prop=>{
+   const desc=Object.getOwnPropertyDescriptor(proto,prop);
+   if(!desc?.set||!desc?.get)return;
+   Object.defineProperty(ctx,prop,{configurable:true,get(){return desc.get.call(this);},set(v){desc.set.call(this,typeof v==='string'?themeColor(v):v);}});
+  };
+  wrapColor('fillStyle');wrapColor('strokeStyle');wrapColor('shadowColor');
+  const dBlur=Object.getOwnPropertyDescriptor(proto,'shadowBlur');
+  if(dBlur?.set&&dBlur?.get)Object.defineProperty(ctx,'shadowBlur',{configurable:true,get(){return dBlur.get.call(this);},set(v){dBlur.set.call(this,v>4?4:v);}});
+  const dFont=Object.getOwnPropertyDescriptor(proto,'font');
+  if(dFont?.set&&dFont?.get)Object.defineProperty(ctx,'font',{configurable:true,get(){return dFont.get.call(this);},set(v){dFont.set.call(this,typeof v==='string'&&v.includes('sans-serif')?v.replace(/sans-serif/g,'"PingFang SC","Microsoft YaHei",sans-serif'):v);}});
+  const origFillText=ctx.fillText,origStrokeText=ctx.strokeText,origMeasure=ctx.measureText;
+  const origLin=ctx.createLinearGradient,origRad=ctx.createRadialGradient;
+  ctx.fillText=function(v,...a){return origFillText.call(this,text(v),...a);};
+  ctx.strokeText=function(v,...a){return origStrokeText.call(this,text(v),...a);};
+  ctx.measureText=function(v,...a){return origMeasure.call(this,text(v),...a);};
+  const wrapGrad=fn=>function(...a){const g=fn.apply(this,a);const add=g.addColorStop;g.addColorStop=function(o,c){return add.call(this,o,themeColor(c));};return g;};
+  if(origLin)ctx.createLinearGradient=wrapGrad(origLin);
+  if(origRad)ctx.createRadialGradient=wrapGrad(origRad);
+  contexts.set(ctx,ctx);return ctx;
+ }
  const bound=new Map();
  const proxy=new Proxy(ctx,{
   get(target,key){
    const value=Reflect.get(target,key,target);if(typeof value!=='function')return value;
-   if(bound.has(key))return bound.get(key);
-   let fn;
+   let fn=bound.get(key);if(fn)return fn;
    if(key==='fillText'||key==='strokeText'||key==='measureText')fn=(value,...args)=>target[key](text(value),...args);
    else if(key==='createLinearGradient'||key==='createRadialGradient')fn=(...args)=>{const gradient=target[key](...args);const add=gradient.addColorStop.bind(gradient);gradient.addColorStop=(offset,color)=>add(offset,themeColor(color));return gradient;};
    else fn=value.bind(target);
    bound.set(key,fn);return fn;
   },
   set(target,key,value){
-   if(['fillStyle','strokeStyle','shadowColor'].includes(key))value=themeColor(value);
-   if(key==='shadowBlur')value=Math.min(4,value);
-   if(key==='font'&&typeof value==='string')value=value.replace(/sans-serif/g,'"PingFang SC","Microsoft YaHei",sans-serif');
+   if(key==='fillStyle'||key==='strokeStyle'||key==='shadowColor')value=themeColor(value);
+   else if(key==='shadowBlur')value=value>4?4:value;
+   else if(key==='font'&&typeof value==='string')value=value.replace(/sans-serif/g,'"PingFang SC","Microsoft YaHei",sans-serif');
    Reflect.set(target,key,value,target);return true;
   }
  });contexts.set(ctx,proxy);return proxy;
@@ -67,8 +89,8 @@ export function installWebHUD(runtime){
   const value=`hue-rotate(${Math.round(hue-base)}deg) saturate(.8)`;filters.set(skin.id,value);return value;
  };
  const heroDraw=art.drawHero,portraitDraw=art.drawPortrait;
- art.drawHero=function(ctx,id,...args){ctx.save();ctx.filter=filterFor(id,game.meta?.getSelectedSkin(id));const result=heroDraw(ctx,id,...args);ctx.restore();return result;};
- art.drawPortrait=function(ctx,id,x,y,size,skinId){ctx.save();ctx.filter=filterFor(id,skinId??game.meta?.getSelectedSkin(id));const result=portraitDraw(ctx,id,x,y,size);ctx.restore();return result;};
+ art.drawHero=function(ctx,id,...args){const f=filterFor(id,game.meta?.getSelectedSkin(id));if(f==='none')return heroDraw(ctx,id,...args);ctx.save();ctx.filter=f;const result=heroDraw(ctx,id,...args);ctx.restore();return result;};
+ art.drawPortrait=function(ctx,id,x,y,size,skinId){const f=filterFor(id,skinId??game.meta?.getSelectedSkin(id));if(f==='none')return portraitDraw(ctx,id,x,y,size);ctx.save();ctx.filter=f;const result=portraitDraw(ctx,id,x,y,size);ctx.restore();return result;};
 
  // Flat modern rounded cards aligned with flux.css / folio.css tokens.
  const rrect=(ctx,x,y,w,h,r=10)=>{

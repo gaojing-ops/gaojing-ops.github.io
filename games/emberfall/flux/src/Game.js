@@ -1007,38 +1007,42 @@ class Game {
 			if (this._runSettled) return;
 		}
 
-		// ─── 敌人防重叠挤压（防止数十只怪叠在同一个像素点上像只有一只怪）───
-		if (enemyDt > 0) {
-			const len = this.enemies.length;
-			for (let i = 0; i < len; i++) {
-				const e1 = this.enemies[i];
-				if (!e1.active) continue;
-				const r1 = e1.radius || 10;
-				for (let j = i + 1; j < len; j++) {
-					const e2 = this.enemies[j];
-					if (!e2.active) continue;
-					const minDist = (r1 + (e2.radius || 10)) * 0.85;
-					const sdx = e2.x - e1.x;
-					if (sdx > minDist || sdx < -minDist) continue;
-					const sdy = e2.y - e1.y;
-					if (sdy > minDist || sdy < -minDist) continue;
-					const dSq = sdx * sdx + sdy * sdy;
-					if (dSq < minDist * minDist) {
-						if (dSq > 0.001) {
-							const d = Math.sqrt(dSq);
-							const overlap = (minDist - d) * 0.35;
-							const nx = (sdx / d) * overlap;
-							const ny = (sdy / d) * overlap;
-							e1.x -= nx;
-							e1.y -= ny;
-							e2.x += nx;
-							e2.y += ny;
-						} else {
-							const a = ((i * 7 + j * 13) % 16) * (Math.PI / 8);
-							e1.x -= fastCos(a) * 2;
-							e1.y -= fastSin(a) * 2;
-							e2.x += fastCos(a) * 2;
-							e2.y += fastSin(a) * 2;
+		// ─── 敌人防重叠挤压（基于空间网格同格局部推挤，O(N) 避免 O(N²) 掉帧）───
+		if (enemyDt > 0 && this.enemyGrid && this.enemyGrid.size > 0) {
+			for (const cell of this.enemyGrid.values()) {
+				const cLen = cell.length;
+				if (cLen < 2) continue;
+				const limit = cLen > 16 ? 16 : cLen;
+				for (let i = 0; i < limit; i++) {
+					const e1 = cell[i];
+					if (!e1.active) continue;
+					const r1 = e1.radius || 10;
+					for (let j = i + 1; j < limit; j++) {
+						const e2 = cell[j];
+						if (!e2.active) continue;
+						const minDist = (r1 + (e2.radius || 10)) * 0.85;
+						const sdx = e2.x - e1.x;
+						if (sdx > minDist || sdx < -minDist) continue;
+						const sdy = e2.y - e1.y;
+						if (sdy > minDist || sdy < -minDist) continue;
+						const dSq = sdx * sdx + sdy * sdy;
+						if (dSq < minDist * minDist) {
+							if (dSq > 0.001) {
+								const d = Math.sqrt(dSq);
+								const overlap = (minDist - d) * 0.35;
+								const nx = (sdx / d) * overlap;
+								const ny = (sdy / d) * overlap;
+								e1.x -= nx;
+								e1.y -= ny;
+								e2.x += nx;
+								e2.y += ny;
+							} else {
+								const a = ((i * 7 + j * 13) % 16) * (Math.PI / 8);
+								e1.x -= fastCos(a) * 2;
+								e1.y -= fastSin(a) * 2;
+								e2.x += fastCos(a) * 2;
+								e2.y += fastSin(a) * 2;
+							}
 						}
 					}
 				}
@@ -2226,7 +2230,7 @@ class Game {
 			if (!e.active) continue;
 			const gx = Math.floor(e.x / size);
 			const gy = Math.floor(e.y / size);
-			const key = gx + ',' + gy;
+			const key = (gx + 32768) * 65536 + (gy + 32768);
 			let cell = this.enemyGrid.get(key);
 			if (!cell) {
 				cell = this._cellPool.pop() || [];
@@ -2246,9 +2250,9 @@ class Game {
 		const maxGy = Math.floor((y + radius) / size);
 
 		for (let gx = minGx; gx <= maxGx; gx++) {
+			const rowKey = (gx + 32768) * 65536;
 			for (let gy = minGy; gy <= maxGy; gy++) {
-				const key = gx + ',' + gy;
-				const cell = this.enemyGrid.get(key);
+				const cell = this.enemyGrid.get(rowKey + (gy + 32768));
 				if (cell) {
 					for (const e of cell) {
 						if (e.active) result.push(e);

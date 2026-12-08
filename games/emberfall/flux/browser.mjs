@@ -23,7 +23,7 @@ export function createBrowserPlatform(canvas){
   return {width:w,height:!full&&available>0?Math.min(h,Math.max(320,Math.floor(available*w/width))):h};
  };
  const api={
-  getSystemInfoSync:()=>{const {width,height}=getDimensions();return {screenWidth:width,screenHeight:height,pixelRatio:Math.min(window.devicePixelRatio||1,2),platform:'browser',safeArea:{top:0,bottom:height,left:0,right:width}};},
+  getSystemInfoSync:()=>{const {width,height}=getDimensions();return {screenWidth:width,screenHeight:height,pixelRatio:Math.min(window.devicePixelRatio||1,width>760?1.5:2),platform:'browser',safeArea:{top:0,bottom:height,left:0,right:width}};},
   getPerformance:()=>performance,createCanvas:()=>offscreen(),createOffscreenCanvas:({width,height})=>offscreen(width,height),createImage(){const image=new Image();Object.defineProperty(image,'src',{get:()=>image.getAttribute('src')||'',set:value=>image.setAttribute('src',new URL(value,ASSET_BASE).href)});return image;},
   getStorageSync(key){if(memory.has(key))return memory.get(key);try{return localStorage.getItem(PREFIX+key)||'';}catch{return '';}},
   setStorageSync(key,value){memory.set(key,String(value));try{localStorage.setItem(PREFIX+key,String(value));}catch{document.getElementById('storage-note').hidden=false;}},
@@ -119,9 +119,15 @@ export function mountFlux(runtime,platform){
  document.getElementById('help-web').addEventListener('click',()=>{pause();document.getElementById('help-dialog').showModal();});
  document.getElementById('help-close').addEventListener('click',()=>document.getElementById('help-dialog').close());
  document.getElementById('sound-web').addEventListener('click',()=>{setSoundSuppressed(false);SFX.initAudio();SFX.toggleMute();document.getElementById('sound-web').textContent=SFX.isMuted?'音效：关':'音效：开';});
+ const pauseButton=document.getElementById('pause-web'),soundButton=document.getElementById('sound-web'),loadingNote=document.getElementById('loading');
+ const chapterNameEl=document.querySelector?.('.chapter-mark strong'),chapterNumberEl=document.querySelector?.('.chapter-mark > span');
+ let lastStatus='',lastPauseText='',lastPauseDisabled=null,lastSoundText='',lastChapterIdx=-1,loadingHidden=false;
  function syncControls(){
   const muted=soundSuppressed?!!SFX._savedMute:!!SFX.isMuted;
-  const pauseButton=document.getElementById('pause-web');pauseButton.disabled=!game.isRunning;pauseButton.textContent=game.isRunning&&game.isPaused?'继续':'暂停';document.getElementById('sound-web').textContent=muted?'音效：关':'音效：开';
+  const pauseDisabled=!game.isRunning,pauseText=game.isRunning&&game.isPaused?'继续':'暂停',soundText=muted?'音效：关':'音效：开';
+  if(pauseButton&&pauseDisabled!==lastPauseDisabled){pauseButton.disabled=pauseDisabled;lastPauseDisabled=pauseDisabled;}
+  if(pauseButton&&pauseText!==lastPauseText){pauseButton.textContent=pauseText;lastPauseText=pauseText;}
+  if(soundButton&&soundText!==lastSoundText){soundButton.textContent=soundText;lastSoundText=soundText;}
   campVisible=camp.sync();folio.sync(campVisible);
   const expedition=!campVisible&&['playing','upgrade'].includes(sm.currentSceneName);
   if(expedition!==expeditionView){expeditionView=expedition;document.body?.classList?.toggle?.('in-expedition',expedition);resize();}
@@ -132,19 +138,24 @@ export function mountFlux(runtime,platform){
   if(!campVisible&&!folio.visible){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.clearRect(0,0,viewW,viewH);ctx.save();
   try{if(game.isRunning||game.stageSystem?.state==='reward'||game.bossRushMode&&sm.currentSceneName==='playing')game.draw();else sm.draw(ctx,viewW,viewH);}finally{ctx.restore();}}
   const minutes=String(Math.floor(game.time/60)).padStart(2,'0'),seconds=String(Math.floor(game.time%60)).padStart(2,'0');
+  let nextStatus;
   if(game.isRunning){
    const mode=game.bossRushMode?`首领连战 · 第 ${game.bossRushMode.currentWave+1} 波`:game.isSpeedRunMode?'疾行试炼':game.endlessMode?'无尽守夜':'长夜远征';
-   status.textContent=`${game.isPaused?'已暂停':mode} · ${minutes}:${seconds}${game.bossRushMode||game.isSpeedRunMode||game.endlessMode?'':' / 20:00'} · 第 ${game.player.level} 阶 · 击败 ${game.player.kills}`;
+   nextStatus=`${game.isPaused?'已暂停':mode} · ${minutes}:${seconds}${game.bossRushMode||game.isSpeedRunMode||game.endlessMode?'':' / 20:00'} · 第 ${game.player.level} 阶 · 击败 ${game.player.kills}`;
   }
-  else if(sm.currentSceneName==='playing'&&game.stageSystem?.state==='reward')status.textContent='章节已完成，请选择赐福';
-  else if(sm.currentSceneName==='playing'&&game.bossRushMode?.state==='reward')status.textContent='首领已退，请选择赐福';
-  else if(sm.currentSceneName==='playing'&&['complete','failed'].includes(game.bossRushMode?.state))status.textContent='首领连战已结算';
-  else status.textContent=text(({title:'远征待命 · 灰烬林地',charSelect:'远征待命 · 选择守夜者',curseSelect:'选择已解锁诅咒，或直接开始挑战',upgrade:'战斗已暂停，请选择强化',gameOver:'本次远征已结算'})[sm.currentSceneName]||'营地');
+  else if(sm.currentSceneName==='playing'&&game.stageSystem?.state==='reward')nextStatus='章节已完成，请选择赐福';
+  else if(sm.currentSceneName==='playing'&&game.bossRushMode?.state==='reward')nextStatus='首领已退，请选择赐福';
+  else if(sm.currentSceneName==='playing'&&['complete','failed'].includes(game.bossRushMode?.state))nextStatus='首领连战已结算';
+  else nextStatus=text(({title:'远征待命 · 灰烬林地',charSelect:'远征待命 · 选择守夜者',curseSelect:'选择已解锁诅咒，或直接开始挑战',upgrade:'战斗已暂停，请选择强化',gameOver:'本次远征已结算'})[sm.currentSceneName]||'营地');
+  if(nextStatus!==lastStatus){status.textContent=nextStatus;lastStatus=nextStatus;}
   const chapterIndex=campVisible?0:game.stageSystem?.currentStage||0;
-  const chapter=runtime.catalogs?.stages?.[chapterIndex];
-  const chapterName=document.querySelector?.('.chapter-mark strong');if(chapterName&&chapter)chapterName.textContent=chapter.name;
-  const chapterNumber=document.querySelector?.('.chapter-mark > span');if(chapterNumber)chapterNumber.textContent=`CHAPTER ${String(chapterIndex+1).padStart(2,'0')}`;
-  syncControls();document.getElementById('loading').hidden=true;
+  if(chapterIndex!==lastChapterIdx){
+   lastChapterIdx=chapterIndex;
+   const chapter=runtime.catalogs?.stages?.[chapterIndex];
+   if(chapterNameEl&&chapter)chapterNameEl.textContent=chapter.name;
+   if(chapterNumberEl)chapterNumberEl.textContent=`CHAPTER ${String(chapterIndex+1).padStart(2,'0')}`;
+  }
+  if(!loadingHidden&&loadingNote){loadingNote.hidden=true;loadingHidden=true;}
  }
  function step(dt){
     const x=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
