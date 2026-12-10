@@ -1,4 +1,5 @@
 const { drawBullet } = require('./Renderer');
+const { drawWeaponTrail, clearTrail, consumeRevealForSubject } = require('./VisualClarity');
 
 class Bullet {
     constructor(game, x, y, vx, vy, damage, opts = {}) {
@@ -51,6 +52,7 @@ class Bullet {
 
         this.historyHead = 0; // 写入位置
         this.historyCount = 0; // 当前数量
+        clearTrail(this); // 对象池复用时主动清空旧尾迹，防止近距离幽灵连线
 
         this.glowTimer = Math.random() * Math.PI * 2;
 
@@ -234,22 +236,9 @@ class Bullet {
             return; // The domain already has a range outline; no legacy filled halo or inflated radius.
         }
         ctx.save();
-        const alpha = ctx.globalAlpha;
-        // 简化拖尾绘制（减少状态切换）
-        if (this.historyCount > 1) {
-            const startIdx = (this.historyHead - this.historyCount + this.maxHistory) % this.maxHistory;
-            ctx.globalAlpha = alpha * (this.evolved ? 0.18 : 0.14);
-            ctx.strokeStyle = this.color;
-            ctx.lineWidth = Math.min(4, this.radius * 0.4);
-            ctx.beginPath();
-            for (let i = 0; i < this.historyCount; i++) {
-                const idx = (startIdx + i) % this.maxHistory;
-                if (i === 0) ctx.moveTo(this.historyX[idx], this.historyY[idx]);
-                else ctx.lineTo(this.historyX[idx], this.historyY[idx]);
-            }
-            ctx.stroke();
-            ctx.globalAlpha = alpha;
-        }
+        const isReveal = this.weaponId ? consumeRevealForSubject(this.game, this.weaponId, this) : false;
+        // 武器专属几何尾迹（有界历史、同屏名额限制，不污染子弹实体）
+        drawWeaponTrail(ctx, this.game, this, this.x, this.y, this.color, this.radius, this.weaponId, this.shape, isReveal);
 
         const angle = Math.atan2(this.vy, this.vx);
         let drawAngle = angle;
@@ -260,6 +249,14 @@ class Bullet {
         // The native glyph stays compact; its outline preserves the actual hit radius.
         const drawSize = this.radius;
         drawBullet(ctx, this.x, this.y, drawSize, this.color, this.shape, drawAngle, 0, this.evolved, this.glowTimer, this.game.qualityLevel >= .5);
+        if (isReveal) {
+            ctx.globalAlpha *= 0.85;
+            ctx.strokeStyle = '#f4dfa0';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, Math.min(22, Math.max(6, drawSize * 1.15)), 0, Math.PI * 2);
+            ctx.stroke();
+        }
         ctx.restore();
     }
 }

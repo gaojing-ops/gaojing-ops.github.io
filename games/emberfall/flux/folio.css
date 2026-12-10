@@ -60,7 +60,9 @@
 .folio-card-meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;min-height:18px}
 .folio-badge{font-size:11px;line-height:1.5;font-weight:500;color:var(--muted);background:var(--surface-3);border-radius:999px;padding:1px 9px}
 .folio-badge:empty{display:none}
-.folio-icon{display:block;width:44px;height:44px;flex-shrink:0;margin:0;background:var(--surface-3);border-radius:10px}
+.folio-icon{display:block;width:44px;height:44px;flex-shrink:0;margin:0;background:var(--surface-3);border-radius:10px;transition:transform .12s ease}
+.folio-card.is-choice:hover .folio-icon,.folio-card.is-choice:active .folio-icon{transform:scale(1.08)}
+.folio-card.is-choice:active{border-color:var(--accent-hi);box-shadow:0 0 0 1px var(--accent-line)}
 .folio-portrait{display:block;width:72px;height:72px;object-fit:contain;flex-shrink:0;margin:0;border-radius:10px;background:var(--surface-3)}
 .folio-card-action{width:100%;display:flex;justify-content:flex-end;margin-top:auto;padding-top:12px;border-top:1px solid var(--border)}
 .folio-card-action .folio-button{font-size:12.5px;padding:6px 14px;min-height:32px}

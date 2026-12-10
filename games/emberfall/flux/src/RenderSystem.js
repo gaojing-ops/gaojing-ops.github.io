@@ -2,6 +2,7 @@
 // 挂载到 Game.prototype，维护 Game 类瘦身
 const { drawDamageNumber } = require('./Renderer');
 const Art = require('./Art');
+const VisualClarity = require('./VisualClarity');
 const { drawSentry } = Art;
 const { fastSin, fastCos } = require('./MathLUT');
 const { now: perfNow } = require('./platform');
@@ -46,6 +47,7 @@ function installRenderSystem(GameClass) {
                 throw new Error('eventSystem.drawWorld: ' + _eErr.message);
             }
 
+            const clarity = VisualClarity.beginClarityFrame(this);
             this._friendlyAreaFills = 0;
             for (const w of this.player.weapons) { try { if (w.drawGroundEffects) w.drawGroundEffects(ctx); } catch (_e) { throw new Error('weapon.drawGroundEffects(' + w.id + '): ' + _e.message); } }
 
@@ -162,6 +164,9 @@ function installRenderSystem(GameClass) {
             Art.drawNightMagic(ctx, this);
             // Restore the same skinned body above friendly bloom, then draw danger
             // shots above it. Do not repeat trails, auras, pets or other actor effects.
+            if (clarity && clarity.playerProtect > 0.02) {
+                VisualClarity.drawPlayerOutlineProtection(ctx, this.player, clarity.playerProtect);
+            }
             Art.drawHero(ctx, this.player.characterId, this.player.x, this.player.y,
                 this.player.radius, this.player.facingAngle, this.player.isMoving, this.time);
             Art.drawPlayerFocus(ctx, this.player);

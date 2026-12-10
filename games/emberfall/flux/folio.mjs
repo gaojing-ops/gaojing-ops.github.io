@@ -236,7 +236,7 @@ export function createFolio(runtime,platform,hooks={}){
  return {
   sync(campVisible=false){
    const name=campVisible?'':mode();active=!!name;root.hidden=!active;canvas.parentElement.hidden=active;document.getElementById('game-shell').classList.toggle('has-folio',active);
-   if(!active){if(previous&&sm.currentSceneName==='playing'&&game.isRunning&&!campVisible)document.getElementById('game-shell')?.scrollIntoView?.({block:'start',behavior:'instant'});key='';previous='';return false;}
+   if(!active){if(previous&&sm.currentSceneName==='playing'&&game.isRunning&&!campVisible){const shell=document.getElementById('game-shell');if(shell&&(shell.getBoundingClientRect?.().top??0)<0)shell.scrollIntoView?.({block:'start',behavior:'instant'});}key='';previous='';return false;}
    const entering=previous!==name;if(entering){tab='';query='';message='';previous=name;}
    const scene=sm.currentScene,signature=JSON.stringify([name,tab,query,game.autoUpgrade,game.autoPlay,SFX.isMuted,game.qualityLevel,game.autoQuality,scene?.options,scene?.banishMode,game.meta?.data,game.bossRushMode?.state,game.stageSystem?.state,scene?.data]);
    if(signature!==key){

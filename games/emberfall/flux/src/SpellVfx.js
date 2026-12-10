@@ -1,5 +1,6 @@
 // Presentation geometry only: no combat RNG, collision objects or damage writes.
 const TAU = Math.PI * 2;
+const { getClarity } = require('./VisualClarity');
 const THEMES = {
     ember: ['#e7a25b', '#fff0bd', '#8d5539'],
     wind: ['#b7d3b1', '#f3edc9', '#557c70'],
@@ -124,8 +125,11 @@ function drawInvocation(c, fx, game) {
     const t = fx.age, q = Math.max(0, Math.min(1, t / fx.life)), r = Math.max(1, fx.radius || 60);
     const quality = game.qualityLevel >= .5, n = quality ? 8 : 4;
     const fade = Math.min(1, (1 - q) * 7), burst = Math.max(0, 1 - t * 2.8);
+    const clarity = getClarity(game);
+    // 展开期(0-150ms)保持冲击力，稳定期随拥挤等级与 Boss 紧急让位自动收敛
+    const sustainScale = t > 0.15 ? (0.72 * clarity.decorationScale) : (clarity.bossUrgencyActive ? clarity.decorationScale : 1);
     const inner = Math.min(76, r * .5), kind = fx.kind;
-    c.save(); c.globalAlpha *= fade; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.save(); c.globalAlpha *= fade * sustainScale; c.lineCap = 'round'; c.lineJoin = 'round';
     if(quality)glow(c, x, y + 8, 28, main, .22 + burst * .25);
     // Layered engraved casting seal, expanding echo and rising elemental debris.
     seal(c, x, y, inner * (.9 + Math.sin(t * 5) * .025), t, theme, n);

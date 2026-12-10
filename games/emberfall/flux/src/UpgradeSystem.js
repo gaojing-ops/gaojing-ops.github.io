@@ -5,6 +5,7 @@ const { fusionPlan, fusionRole } = require('./FusionGuidance');
 const { WEAPON_DEFS, PASSIVE_DEFS, Weapon } = require('./Weapons');
 const { checkEvolutions, evolveWeapon, isEvolutionUnlocked, getEvolutionProgress, getConditionTypeName } = require('./Evolution');
 const { PET_TYPES, Pet } = require('./Pet');
+const { registerWeaponReveal } = require('./VisualClarity');
 
 class UpgradeSystem {
 	constructor(game) {
@@ -258,6 +259,7 @@ class UpgradeSystem {
 				const w = new Weapon(this.game, option.id);
 				p.weapons.push(w);
 				if (this.game.meta) this.game.meta.unlockItem(option.id);
+				registerWeaponReveal(this.game, option.id);
 				break;
 			}
 			case 'weapon_up': {
@@ -342,7 +344,10 @@ class UpgradeSystem {
 			}
 			case 'evolve': {
 				const w = p.weapons.find(w => w.id === (option.weaponId || option.id));
-				if (w && option.recipe) evolveWeapon(w, option.recipe, option.consumeId);
+				if (w && option.recipe) {
+					evolveWeapon(w, option.recipe, option.consumeId);
+					registerWeaponReveal(this.game, w.id);
+				}
 				break;
 			}
 		}
