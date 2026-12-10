@@ -1051,7 +1051,16 @@ class Game {
 
 		for (const g of this.gems) g.update(dt);
 		for (const p of this.pickups) { p.update(dt); if (this._runSettled) return; }
-		for (const boss of this.bosses) { boss.update(dt); if (this._runSettled) return; }
+		for (const boss of this.bosses) {
+			boss.update(dt);
+			if (this._runSettled) return;
+			// Boss 预警最后 250ms "收刀一拍" 提示音（同一预警只触发一次）
+			const bt = boss.telegraph;
+			if (bt && bt.type !== 'none' && bt.timer > 0 && bt.timer <= 0.25 && this._lastBossWarnTelegraph !== bt) {
+				this._lastBossWarnTelegraph = bt;
+				if (SFX.sfxBossWarning) SFX.sfxBossWarning();
+			}
+		}
 
 		// Boss 弹幕
 		for (const eb of this.enemyBullets) {
@@ -1878,7 +1887,6 @@ class Game {
 						}
 
 						this.player.dash(dashAngle);
-						SFX.sfxLevelUp(); // 临时借用音效，如果有冲刺音效更好
 					}
 					// 消耗掉点击，防止走到走位系统里（不过走位是 onTouchMove，这里是 start/end 也可以消耗）
 					this.lastTouchState = true;
@@ -2297,8 +2305,37 @@ class Game {
 	}
 
 	spawnDamageNumber(x, y, text, color, isCrit = false) {
-		// 性能保护：限制伤害数字数量
-		if (this.damageNumbers.length >= 30) return;
+		const strText = String(text);
+		const numVal = Number(text);
+		const isPlainNumber = !isCrit && Number.isFinite(numVal) && strText.trim() !== '' && color !== '#ff4444' && color !== '#ff0000';
+		const isPriority = isCrit || color === '#ff4444' || color === '#ff0000' || !isPlainNumber;
+		const nowT = this.time || 0;
+
+		// 高频普通数字 100ms 同位置合流（防飘字满屏淹没重点）
+		if (isPlainNumber && this.damageNumbers.length > 0) {
+			for (let i = this.damageNumbers.length - 1; i >= 0; i--) {
+				const d = this.damageNumbers[i];
+				if (d._plainNum && d._mergeCount < 8 && (nowT - d._spawnTime) <= 0.10) {
+					const dx = d.x - x, dy = d.y - y;
+					if (dx * dx + dy * dy <= 28 * 28) {
+						d._numVal += numVal;
+						d.text = String(Math.round(d._numVal));
+						d._mergeCount++;
+						d.a = Math.min(1, d.a + 0.18);
+						d.scale = Math.min(1.28, 1 + d._mergeCount * 0.05);
+						return;
+					}
+				}
+			}
+		}
+
+		// 性能保护：30 条软预算，高优先（受击/暴击/提示）可替换最旧普通数字
+		if (this.damageNumbers.length >= 30) {
+			if (!isPriority) return;
+			const dropIdx = this.damageNumbers.findIndex(d => !d._priority);
+			if (dropIdx >= 0) this.damageNumbers.splice(dropIdx, 1);
+			else return;
+		}
 
 		// 暴击增强视觉
 		let scale = 1;
@@ -2331,7 +2368,7 @@ class Game {
 
 		this.damageNumbers.push({
 			x, y,
-			text: String(text),
+			text: strText,
 			a: 1,
 			color,
 			vy,
@@ -2339,6 +2376,11 @@ class Game {
 			glow,
 			bounce,
 			bouncePhase: bounce ? 0 : -1,
+			_priority: isPriority,
+			_plainNum: isPlainNumber,
+			_numVal: isPlainNumber ? numVal : 0,
+			_mergeCount: 0,
+			_spawnTime: nowT,
 		});
 	}
 

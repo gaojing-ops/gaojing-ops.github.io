@@ -292,21 +292,85 @@ function drawProjectileDetail(c, size, color, shape, time = 0, evolved = false) 
     }
     c.restore();
 }
+function visualHash(seed) {
+    let x = seed | 0;
+    x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
+    x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
+    x ^= x >>> 16;
+    return (x >>> 0) / 4294967296;
+}
 function drawImpact(c, fx, detail = true) {
-    const q = Math.min(1, fx.age / fx.life), theme = palette(fx.color), r = 4 + q * 16, fade = (1 - q) * .8;
+    const q = Math.min(1, fx.age / fx.life), theme = palette(fx.color), fade = (1 - q) * .85;
+    const isCrit = fx.kind === 'crit' || fx.isCrit;
+    const isHeavy = fx.kind === 'evolved' || isCrit;
+    const hasDir = fx.dirX !== undefined && fx.dirY !== undefined && (fx.dirX !== 0 || fx.dirY !== 0);
+    const baseAngle = hasDir ? Math.atan2(fx.dirY, fx.dirX) : (fx.seed || fx.x * 13) * 0.1;
+    // Crit local hitstop: 0-35ms hold bright & tight, 35-130ms snap outward and narrow.
+    const hold = isCrit ? Math.min(0.035, fx.life * 0.25) : 0;
+    const releaseQ = fx.age <= hold ? 0 : Math.min(1, (fx.age - hold) / Math.max(0.01, fx.life - hold));
+    const r = (isHeavy ? 6 : 4) + releaseQ * (isHeavy ? 22 : 14);
     c.save();
-    if(detail)glow(c, fx.x, fx.y, 10 + q * 10, theme[0], (1 - q) * .45);
-    arc(c, fx.x, fx.y, r, q, q + Math.PI * 1.5, theme[0], 1.2, fade);
-    const count = fx.kind === 'frost' || fx.kind === 'evolved' ? 6 : fx.kind === 'grove' ? 3 : 4;
+    if (isCrit) {
+        const slashAngle = baseAngle + 0.42;
+        const slashLen = (fx.age <= hold ? 16 : 16 + releaseQ * 14);
+        const slashW = fx.age <= hold ? 3.4 : Math.max(0.8, 3.2 * (1 - releaseQ));
+        const cs = Math.cos(slashAngle), sn = Math.sin(slashAngle);
+        if (detail) glow(c, fx.x, fx.y, 14 + releaseQ * 10, '#e3b664', (1 - q) * .5);
+        stroke(c, [[fx.x - cs * slashLen, fx.y - sn * slashLen], [fx.x + cs * slashLen, fx.y + sn * slashLen]], '#e3b664', slashW + 2.2, (1 - q) * .45);
+        stroke(c, [[fx.x - cs * slashLen, fx.y - sn * slashLen], [fx.x + cs * slashLen, fx.y + sn * slashLen]], '#fff3cf', slashW, Math.min(1, (1 - q) * 1.15));
+    } else if (detail) {
+        glow(c, fx.x, fx.y, 10 + releaseQ * 10, theme[0], (1 - q) * .4);
+    }
+    arc(c, fx.x, fx.y, r * (isCrit ? .78 : 1), q, q + Math.PI * 1.4, isCrit ? '#e3b664' : theme[0], isCrit ? 1.5 : 1.2, fade);
+    const count = isCrit ? (detail ? 6 : 4) : (fx.kind === 'frost' || fx.kind === 'evolved' ? 5 : fx.kind === 'grove' ? 3 : 3);
+    const seedBase = Math.imul((fx.seed | 0) || Math.round(fx.x * 7 + fx.y * 13), 31);
     for (let i = 0; i < count; i++) {
-        const a = i * 2.39996 + fx.x * .01, d = r * .8;
+        const h1 = visualHash(seedBase + i), h2 = visualHash(seedBase + i + 137);
+        let a;
+        if (hasDir && fx.kind !== 'frost') {
+            // ~70% forward along attack vector, ~30% side/back scatter.
+            a = i < Math.ceil(count * 0.7)
+                ? baseAngle + (h1 - 0.5) * 1.05
+                : baseAngle + Math.PI + (h1 - 0.5) * 1.8;
+        } else {
+            a = fx.kind === 'frost' ? i * TAU / count : i * 2.39996 + fx.x * .01;
+        }
+        const dist = (fx.age <= hold ? 3 : r * (0.65 + h2 * 0.55));
         if (fx.kind === 'grove') {
-            const px = fx.x + Math.cos(a) * d, py = fx.y - q * 16 + Math.sin(a) * d * .4;
+            const px = fx.x + Math.cos(a) * dist, py = fx.y - releaseQ * 16 + Math.sin(a) * dist * .4;
             shard(c, px, py, 3, a, theme[0], fade);
         } else if (fx.kind === 'frost') {
-            const a = i * TAU / count;
-            stroke(c, [[fx.x + Math.cos(a) * 3, fx.y + Math.sin(a) * 3], [fx.x + Math.cos(a) * (r + 5), fx.y + Math.sin(a) * (r + 5)]], theme[1], 1, fade);
-        } else stroke(c, [[fx.x + Math.cos(a) * d, fx.y + Math.sin(a) * d], [fx.x + Math.cos(a) * (d + 5 * (1 - q)), fx.y + Math.sin(a) * (d + 5 * (1 - q))]], theme[i % 2], 1.5, fade);
+            stroke(c, [[fx.x + Math.cos(a) * 3, fx.y + Math.sin(a) * 3], [fx.x + Math.cos(a) * (dist + 5), fx.y + Math.sin(a) * (dist + 5)]], theme[1], 1, fade);
+        } else if (isCrit) {
+            const px = fx.x + Math.cos(a) * dist, py = fx.y + Math.sin(a) * dist;
+            shard(c, px, py, 3.2 + h2 * 2.2, a, i % 2 === 0 ? '#fff3cf' : '#e3b664', fade);
+        } else {
+            const len = 4 + (1 - releaseQ) * 5;
+            stroke(c, [[fx.x + Math.cos(a) * dist, fx.y + Math.sin(a) * dist], [fx.x + Math.cos(a) * (dist + len), fx.y + Math.sin(a) * (dist + len)]], theme[i % 2], 1.5, fade);
+        }
+    }
+    c.restore();
+}
+function drawDeathShatter(c, fx, detail = true) {
+    const q = Math.min(1, fx.age / fx.life);
+    const fade = 1 - q;
+    const baseAngle = fx.hasDir ? Math.atan2(fx.dirY, fx.dirX) : 0;
+    const seedBase = Math.imul((fx.seed | 0) + 17, 37);
+    const count = fx.isElite ? (detail ? 6 : 4) : (detail ? 4 : 2);
+    c.save();
+    if (fx.isElite) {
+        const ringR = (fx.radius || 14) * (0.8 + q * 1.4);
+        arc(c, fx.x, fx.y, ringR, q * 0.6, q * 0.6 + TAU * 0.85, '#e3b664', 2.2 * fade, fade * 0.85);
+    }
+    for (let i = 0; i < count; i++) {
+        const h1 = visualHash(seedBase + i), h2 = visualHash(seedBase + i + 97);
+        const a = fx.hasDir ? baseAngle + (h1 - 0.5) * 1.5 : i * TAU / count + h1 * 0.5;
+        const dist = (fx.radius || 10) * 0.3 + q * (18 + h2 * 18) * (fx.isElite ? 1.35 : 1);
+        const px = fx.x + Math.cos(a) * dist;
+        const py = fx.y + Math.sin(a) * dist + q * q * 6;
+        const size = (3.5 + h2 * 3.5) * (fx.isElite ? 1.3 : 1) * (1 - q * 0.65);
+        const col = q > 0.62 && i === 0 ? '#e3b664' : (i % 2 === 0 ? fx.main : fx.light);
+        shard(c, px, py, size, a + q * 2.2, col, fade * 0.9);
     }
     c.restore();
 }
@@ -317,4 +381,4 @@ function drawCloneWake(c, x, y, angle, time, shooting) {
         for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + time; stroke(c, [[x + Math.cos(a) * 6, y - 10 + Math.sin(a) * 6], [x + Math.cos(a) * 11, y - 10 + Math.sin(a) * 11]], theme[1], 1, .7); }
     }
 }
-module.exports = { THEMES, beginFrame, friendlySceneAlpha, friendlyProjectileAlpha, drawInvocation, drawDomain, drawProjectileDetail, drawImpact, drawCloneWake };
+module.exports = { THEMES, visualHash, beginFrame, friendlySceneAlpha, friendlyProjectileAlpha, drawInvocation, drawDomain, drawProjectileDetail, drawImpact, drawDeathShatter, drawCloneWake };

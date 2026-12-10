@@ -4,6 +4,7 @@
 const SFX = require('./SFX');
 const Gem = require('./Gem');
 const { vibrate } = require('./platform');
+const { MONSTERS: MONSTER_PALETTES } = require('./FacetedArt');
 
 function installKillSystem(Game) {
 
@@ -133,7 +134,40 @@ function installKillSystem(Game) {
 		this._checkComboRewards();
 
 		this.particles.enemyDeath(enemy.x, enemy.y, enemy.isElite ? '#ff8800' : '#ff0055');
+		// ═══ 几何碎裂反馈（使用怪物本体色板，零战斗 RNG 消耗）═══
+		if (this.particles && this.particles.deathShatter) {
+			const pal = MONSTER_PALETTES && MONSTER_PALETTES[enemy.type];
+			this.particles.deathShatter(
+				enemy.x, enemy.y,
+				enemy._lastHitDirX || 0, enemy._lastHitDirY || 0,
+				pal ? pal.main : '#93795c',
+				pal ? pal.light : '#e1ddbd',
+				enemy.radius || 12,
+				!!enemy.isElite
+			);
+		}
 		SFX.sfxKill();
+		// ═══ 250ms 滚动多杀窗口（3-5 / 6-11 / 12+ 分级收割回响）═══
+		if (SFX.sfxMultiKill) {
+			if (!this._recentKills) this._recentKills = [];
+			const nowT = this.time || 0;
+			this._recentKills.push(nowT);
+			const cutT = nowT - 0.25;
+			let kTrim = 0;
+			while (kTrim < this._recentKills.length && this._recentKills[kTrim] < cutT) kTrim++;
+			if (kTrim > 0) {
+				const rem = this._recentKills.length - kTrim;
+				for (let ki = 0; ki < rem; ki++) this._recentKills[ki] = this._recentKills[ki + kTrim];
+				this._recentKills.length = rem;
+			}
+			const burst = this._recentKills.length;
+			const tier = burst >= 12 ? 3 : (burst >= 6 ? 2 : (burst >= 3 ? 1 : 0));
+			if (tier > 0 && (nowT - (this._lastMultiKillSfxTime || -1) >= 0.45 || tier > (this._lastMultiKillTier || 0))) {
+				SFX.sfxMultiKill(tier);
+				this._lastMultiKillSfxTime = nowT;
+				this._lastMultiKillTier = tier;
+			}
+		}
 		if (enemy.type !== 'Bat') {
 			this.shakeAmount = 2;
 			this.shakeDuration = 0.06;

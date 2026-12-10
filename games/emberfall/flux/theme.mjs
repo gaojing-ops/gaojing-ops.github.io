@@ -106,9 +106,11 @@ export function installWebHUD(runtime){
   ctx.fillStyle=active?'#18221ef2':'#131b18eb';ctx.fill();
   ctx.strokeStyle=active?'#e3b664b8':'#2e3c36';ctx.lineWidth=active?1.5:1;ctx.stroke();
  };
- const pillBar=(ctx,x,y,w,h,ratio,fill,track='#0d1311')=>{
+ const pillBar=(ctx,x,y,w,h,ratio,fill,track='#0d1311',lagRatio=0,lagFill='#c95c48')=>{
   const r=h/2,clamped=Math.max(0,Math.min(1,ratio));
   rrect(ctx,x,y,w,h,r);ctx.fillStyle=track;ctx.fill();
+  const lagClamped=Math.max(clamped,Math.min(1,lagRatio||0));
+  if(lagClamped>clamped+.003){const lw=w*lagClamped;if(lw>1){rrect(ctx,x,y,Math.max(h,lw),h,r);ctx.fillStyle=lagFill;ctx.fill();}}
   const fw=w*clamped;
   if(fw>1){rrect(ctx,x,y,Math.max(h,fw),h,r);ctx.fillStyle=fill;ctx.fill();}
  };
@@ -162,26 +164,31 @@ export function installWebHUD(runtime){
  if(game.achievements)game.achievements.draw=drawAchievementToast;
  if(game.eventSystem)game.eventSystem.draw=drawEventBanner;
  if(game.eventEnhancer)game.eventEnhancer.draw=drawCombatNotices;
+ let hudHpLag=1,hudHpLagTime=0;
  game._drawHUD=function(){
   const ctx=this.ctx,p=this.player,layout=combatUILayout(this.width,this.height),box=layout.health;
+  const hpNow=Math.max(0,Math.min(1,p.hp/p.maxHp)),tNow=this.time||0;
+  if(tNow<hudHpLagTime||hpNow>=hudHpLag){hudHpLag=hpNow;}
+  else{const dt=Math.max(0,Math.min(.1,tNow-hudHpLagTime));hudHpLag=Math.max(hpNow,hudHpLag-dt*.38);}
+  hudHpLagTime=tNow;
   if(layout.narrow){
-   const hp=Math.max(0,Math.min(1,p.hp/p.maxHp)),low=hp<.3,left=box.x+10,right=box.x+box.w-10,bw=box.w-20;
+   const hp=hpNow,low=hp<.3,left=box.x+10,right=box.x+box.w-10,bw=box.w-20;
    ctx.save();card(ctx,box.x,box.y,box.w,box.h,false,10);ctx.textAlign='left';ctx.font=`600 12px ${SANS}`;ctx.fillStyle='#e7ece6';ctx.fillText(catalogs.characters[p.characterId]?.name||'守夜者',left,box.y+16);
    ctx.textAlign='right';ctx.font=`600 11.5px ${NUM}`;ctx.fillStyle=low?'#e0816c':'#a0ada5';ctx.fillText(`${Math.ceil(p.hp)} / ${p.maxHp}`,right,box.y+16);
-   pillBar(ctx,left,box.y+23,bw,8,hp,low?'#e0816c':'#8fc48a');
+   pillBar(ctx,left,box.y+23,bw,8,hp,low?'#e0816c':'#8fc48a','#0d1311',hudHpLag,'#c95c48');
    pillBar(ctx,left,box.y+36,bw,4,p.xp/p.maxXp,'#e3b664');
    ctx.textAlign='left';ctx.font=`500 10.5px ${SANS}`;ctx.fillStyle='#a0ada5';ctx.fillText(`${p.level} 阶 · 击败 ${p.kills.toLocaleString('zh-CN')}`,left,box.y+53);
    if(this.killCombo>=5){ctx.textAlign='right';ctx.fillStyle='#f0c97f';ctx.fillText(`连杀 ${this.killCombo}`,right,box.y+53);}
    if(p.weapons.length){card(ctx,8,this.height-39,p.weapons.length*24+10,30,false,8);for(let i=0;i<p.weapons.length;i++)art.drawIcon?.(ctx,p.weapons[i].id,14+i*24,this.height-34,20);}
    ctx.restore();this._drawDashButton(ctx);return;
   }
-  const barX=box.x+66,barW=box.w-78,right=box.x+box.w-12,hp=Math.max(0,Math.min(1,p.hp/p.maxHp)),low=hp<.3;
+  const barX=box.x+66,barW=box.w-78,right=box.x+box.w-12,hp=hpNow,low=hp<.3;
   ctx.save();card(ctx,box.x,box.y,box.w,box.h,false,12);
   rrect(ctx,box.x+10,box.y+12,48,48,10);ctx.fillStyle='#1f2b26';ctx.fill();
   art.drawPortrait(ctx,p.characterId,box.x+7,box.y+10,54);
   ctx.textAlign='left';ctx.font=`600 15px ${SANS}`;ctx.fillStyle='#e7ece6';ctx.fillText(catalogs.characters[p.characterId]?.name||'守夜者',barX,box.y+25);
   ctx.textAlign='right';ctx.font=`600 13px ${NUM}`;ctx.fillStyle=low?'#e0816c':'#a0ada5';ctx.fillText(`${Math.ceil(p.hp)} / ${p.maxHp}`,right,box.y+25);
-  pillBar(ctx,barX,box.y+35,barW,10,hp,low?'#e0816c':'#8fc48a');
+  pillBar(ctx,barX,box.y+35,barW,10,hp,low?'#e0816c':'#8fc48a','#0d1311',hudHpLag,'#c95c48');
   pillBar(ctx,barX,box.y+51,barW,5,p.xp/p.maxXp,'#e3b664');
   ctx.textAlign='left';ctx.font=`500 ${layout.short?12:13}px ${SANS}`;ctx.fillStyle='#e7ece6';ctx.fillText(`第 ${p.level} 阶 · 击败 ${p.kills.toLocaleString('zh-CN')}`,box.x+12,box.y+(layout.short?81:85));
   ctx.font=`500 12px ${SANS}`;ctx.fillStyle='#a0ada5';if(layout.short)ctx.textAlign='right';ctx.fillText(`减伤 ${Math.round((p.armor||0)*100)}%`,layout.short?right:box.x+12,box.y+(layout.short?81:105));
@@ -253,11 +260,18 @@ export function installWebHUD(runtime){
   catalogs.weaponType.prototype.drawEffects=function(ctx){art.drawWeaponAir(ctx,this);};
  }
  if(catalogs.petType&&art.drawCompanion)catalogs.petType.prototype.draw=function(ctx){art.drawCompanion(ctx,this);};
- if(art.pigment&&game.particles)game.particles.draw=function(ctx){
+ if(art.pigment&&game.particles)game.particles.draw=function(ctx,detail=true){
   ctx.save();ctx.globalCompositeOperation='source-over';
+  if(art.drawDeathShatter&&this.deathShatters&&this.deathShatters.length){
+   for(const s of this.deathShatters)art.drawDeathShatter(ctx,s,detail);
+  }
   for(const p of this.particles){const t=Math.max(0,p.life/p.maxLife),size=p.sizeEnd+(p.size-p.sizeEnd)*t;ctx.globalAlpha=t*.85;ctx.fillStyle=art.pigment(p.color).main;
    const angle=Math.atan2(p.vy,p.vx),dx=Math.cos(angle)*size,dy=Math.sin(angle)*size;
    ctx.beginPath();ctx.moveTo(p.x+dx*2,p.y+dy*2);ctx.lineTo(p.x-dy*.6,p.y+dx*.6);ctx.lineTo(p.x-dx,p.y-dy);ctx.lineTo(p.x+dy*.6,p.y-dx*.6);ctx.closePath();ctx.fill();}
+  ctx.globalAlpha=1;
+  if(art.drawImpact&&this.feedback&&this.feedback.length){
+   for(const fx of this.feedback)art.drawImpact(ctx,fx,detail);
+  }
   ctx.restore();
  };
  const damageText=game.spawnDamageNumber.bind(game);

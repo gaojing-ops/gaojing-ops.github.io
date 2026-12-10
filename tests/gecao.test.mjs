@@ -25,6 +25,7 @@ test('imported gameplay modules match the supplied WeChat source byte for byte',
   if(['src/Bullet.js','src/Evolution.js','src/AchievementSystem.js'].includes(item.path))continue; // Visual-only collision isolation and legal awakening/fusion transitions: gecao-progression.
   if(item.path==='src/HUD.js')continue; // Boss damage receipt is read-only; expiry follows simulation time, covered by gecao-progression/folio.
   if(item.path==='src/ParticleSystem.js')continue; // Bounded cosmetic hit echoes; original particle RNG counts are asserted by gecao-vfx.
+  if(item.path==='src/SFX.js')continue; // Layered WebAudio buses, ducking and throttling for combat feel.
   const bytes=readFileSync(new URL('../games/emberfall/flux/'+item.path,import.meta.url));
   assert.equal(createHash('sha256').update(bytes).digest('hex'),item.sha256,item.path);
  }

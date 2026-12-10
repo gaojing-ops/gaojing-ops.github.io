@@ -457,9 +457,10 @@ module.exports.ACHIEVEMENT_DEFS = ACHIEVEMENT_DEFS;
 "src/Art.js":[function(require,module,exports){
 // Shared native art, matching the first courtyard. Gameplay IDs remain unchanged.
 const Facets=require('./FacetedArt');
-module.exports={...Facets,...require('./BattleArt'),...require('./NightMagic'),...require('./WeaponArt'),HEROES:Object.keys(Facets.HEROES),MONSTERS:Object.keys(Facets.MONSTERS)};
+const Vfx=require('./SpellVfx');
+module.exports={...Facets,...require('./BattleArt'),...require('./NightMagic'),...require('./WeaponArt'),drawImpact:Vfx.drawImpact,drawDeathShatter:Vfx.drawDeathShatter,HEROES:Object.keys(Facets.HEROES),MONSTERS:Object.keys(Facets.MONSTERS)};
 
-},{"./FacetedArt":"src/FacetedArt.js","./BattleArt":"src/BattleArt.js","./NightMagic":"src/NightMagic.js","./WeaponArt":"src/WeaponArt.js"}],
+},{"./FacetedArt":"src/FacetedArt.js","./SpellVfx":"src/SpellVfx.js","./BattleArt":"src/BattleArt.js","./NightMagic":"src/NightMagic.js","./WeaponArt":"src/WeaponArt.js"}],
 "src/ArtLayout.js":[function(require,module,exports){
 // Generated sprite atlas coordinates; source images are preserved.
 module.exports = {"heroes":{"width":1254,"height":1254,"columns":3,"rows":3,"rects":[[0,23,418,375],[419,0,417,398],[837,31,399,365],[0,398,418,420],[418,398,418,420],[836,401,406,413],[17,818,401,436],[418,818,418,422],[836,825,404,429]],"alpha":[0,255],"bytes":2305417},"terrain":{"width":1536,"height":1024,"columns":3,"rows":2,"rects":[[0,0,512,512],[512,0,512,512],[1024,0,512,512],[0,512,512,512],[512,512,512,512],[1024,512,512,512]],"alpha":[255,255],"bytes":3600923},"monsters":{"width":1254,"height":1254,"columns":6,"rows":6,"rects":[[0,23,216,189],[216,17,213,195],[429,0,198,212],[627,17,210,195],[837,30,202,182],[1039,5,215,207],[0,212,216,200],[216,212,213,200],[429,212,198,200],[627,212,210,200],[837,212,202,200],[1039,212,201,200],[0,412,216,195],[216,412,213,195],[429,412,198,195],[627,412,210,195],[837,412,202,195],[1039,412,215,195],[0,607,216,208],[216,607,213,208],[429,607,198,208],[627,607,210,208],[837,607,202,208],[1039,607,201,208],[0,815,216,188],[216,815,213,188],[429,815,198,188],[627,815,210,188],[837,815,202,188],[1039,815,205,188],[0,1003,216,251],[216,1003,213,251],[429,1003,198,251],[627,1003,210,251],[837,1003,202,251],[1039,1003,215,251]],"alpha":[0,255],"bytes":2790439},"bosses":{"width":1983,"height":793,"columns":5,"rows":2,"rects":[[0,0,379,392],[379,0,405,392],[784,0,420,392],[1204,0,384,392],[1588,0,395,392],[0,392,379,401],[379,392,405,401],[784,392,420,401],[1204,392,384,401],[1588,392,395,401]],"alpha":[0,255],"bytes":3244105}};
@@ -623,39 +624,51 @@ module.exports = { AURA_TYPES, updateAuras, drawAuras };
 // Presentation only. Geometry reads the original actors and warning records.
 // Warm terracotta marks hostile attacks; friendly elements retain muted pigments.
 const F=require('./FacetedArt');
-const TAU=Math.PI*2,INK='#0b1713',BONE='#f5e4bc',DANGER='#ed8669',DARK='#8f3f31',GOLD='#e7bd70';
+const TAU=Math.PI*2,INK='#0b1713',BONE='#f5e4bc',DANGER='#ed8669',DARK='#8f3f31',GOLD='#e7bd70',IVORY='#fff0bd';
+const telegraphMax=new WeakMap();
+const bossHpLag=new WeakMap();
 function polygon(c,points,fill,stroke){c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();if(fill){c.fillStyle=fill;c.fill();}if(stroke){c.strokeStyle=stroke;c.stroke();}}
 function ring(c,x,y,r,color,alpha=.8,sy=1,n=10){c.save();c.globalAlpha*=alpha;c.lineWidth=1.3;const points=[];for(let i=0;i<n;i++){const a=i/n*TAU;points.push([x+Math.cos(a)*r,y+Math.sin(a)*r*sy]);}polygon(c,points,null,color);c.restore();}
 function diamond(c,x,y,r,fill,edge){polygon(c,[[x,y-r],[x+r*.7,y],[x,y+r],[x-r*.7,y]],fill,edge);}
-function circleWarning(c,x,y,r,time=0,progress){
- c.save();c.lineWidth=2.6;c.fillStyle=DARK;c.globalAlpha*=.25;c.beginPath();c.arc(x,y,r,0,TAU);c.fill();
- c.globalAlpha/= .25;c.globalAlpha*=.85;c.strokeStyle=DANGER;c.beginPath();c.arc(x,y,r,0,TAU);c.stroke();
+function circleWarning(c,x,y,r,time=0,progress,finalBeat=false){
+ c.save();c.lineWidth=finalBeat?3.4:2.6;c.fillStyle=DARK;c.globalAlpha*=finalBeat?.34:.25;c.beginPath();c.arc(x,y,r,0,TAU);c.fill();
+ c.globalAlpha/=finalBeat?.34:.25;c.globalAlpha*=finalBeat?.98:.85;c.strokeStyle=finalBeat?IVORY:DANGER;c.beginPath();c.arc(x,y,r,0,TAU);c.stroke();
  for(let i=0;i<8;i++){const a=i*TAU/8,dx=Math.cos(a),dy=Math.sin(a);c.beginPath();c.moveTo(x+dx*(r-7),y+dy*(r-7));c.lineTo(x+dx*r,y+dy*r);c.stroke();}
- diamond(c,x,y,Math.min(8,r*.16),DANGER,INK);
- if(progress!==undefined){c.globalAlpha*=.5;c.beginPath();c.arc(x,y,Math.max(0,Math.min(1,progress))*r,0,TAU);c.stroke();}
+ diamond(c,x,y,Math.min(8,r*.16),finalBeat?IVORY:DANGER,INK);
+ if(progress!==undefined){const p=Math.max(0,Math.min(1,progress));c.globalAlpha*=finalBeat?.8:.55;c.lineWidth=finalBeat?2.2:1.6;c.strokeStyle=finalBeat?IVORY:GOLD;c.beginPath();c.arc(x,y,p*r,0,TAU);c.stroke();}
  c.restore();
 }
-function lineWarning(c,x,y,angle,width,length){
- c.save();c.translate(x,y);c.rotate(angle||0);c.globalAlpha*=.25;c.fillStyle=DARK;c.fillRect(0,-width/2,length,width);c.globalAlpha/=.25;c.globalAlpha*=.95;c.lineWidth=2.4;
- polygon(c,[[0,-width/2],[length,-width/2],[length,width/2],[0,width/2]],null,DANGER);
+function lineWarning(c,x,y,angle,width,length,progress,finalBeat=false){
+ c.save();c.translate(x,y);c.rotate(angle||0);c.globalAlpha*=finalBeat?.34:.25;c.fillStyle=DARK;c.fillRect(0,-width/2,length,width);
+ if(progress!==undefined){const p=Math.max(0,Math.min(1,progress));c.fillStyle=finalBeat?IVORY:DANGER;c.globalAlpha*=.6;c.fillRect(0,-width/2,length*p,width);c.globalAlpha/=.6;}
+ c.globalAlpha/=finalBeat?.34:.25;c.globalAlpha*=.95;c.lineWidth=finalBeat?3.2:2.4;
+ polygon(c,[[0,-width/2],[length,-width/2],[length,width/2],[0,width/2]],null,finalBeat?IVORY:DANGER);
  for(let px=22;px<length;px+=46){c.beginPath();c.moveTo(px-6,-Math.min(7,width*.3));c.lineTo(px,0);c.lineTo(px-6,Math.min(7,width*.3));c.stroke();}c.restore();
 }
-function sector(c,x,y,angle,halfWidth,outer,inner,fill,edge,opacity=.2){
+function sector(c,x,y,angle,halfWidth,outer,inner,fill,edge,opacity=.2,progress,finalBeat=false){
  c.save();c.translate(x,y);c.rotate(angle||0);c.globalAlpha*=opacity;c.beginPath();c.arc(0,0,outer,-halfWidth,halfWidth);if(inner>0)c.arc(0,0,inner,halfWidth,-halfWidth,true);else c.lineTo(0,0);c.closePath();c.fillStyle=fill;c.fill();
- c.globalAlpha/=opacity;c.globalAlpha*=.95;c.lineWidth=2.4;c.strokeStyle=edge;c.stroke();
- for(let r=inner+30;r<outer;r+=55){diamond(c,r,0,5,edge);}c.restore();
+ if(progress!==undefined){const p=Math.max(0,Math.min(1,progress)),pr=inner+(outer-inner)*p;c.beginPath();c.arc(0,0,pr,-halfWidth,halfWidth);if(inner>0)c.arc(0,0,inner,halfWidth,-halfWidth,true);else c.lineTo(0,0);c.closePath();c.fillStyle=finalBeat?IVORY:edge;c.fill();}
+ c.globalAlpha/=opacity;c.globalAlpha*=.95;c.lineWidth=finalBeat?3.2:2.4;c.strokeStyle=finalBeat?IVORY:edge;c.stroke();
+ for(let r=inner+30;r<outer;r+=55){diamond(c,r,0,5,finalBeat?IVORY:edge);}c.restore();
 }
 function drawTelegraph(c,b){
  const t=b.telegraph;if(!t||t.type==='none')return;
- c.save();const time=b.game.time||0;c.globalAlpha*=.9+Math.sin(time*6)*.06;
- if(t.type==='circle')circleWarning(c,t.x,t.y,t.radius,time);
- else if(t.type==='multi_circle')for(const target of t.targets)circleWarning(c,target.x,target.y,t.radius,time);
- else if(t.type==='line')lineWarning(c,t.x,t.y,t.angle,t.width,t.length);
- else if(t.type==='multi_line')for(const angle of t.angles)lineWarning(c,t.x,t.y,angle,t.width,t.length);
- else if(t.type==='cone')sector(c,t.x,t.y,t.angle,t.width/2,t.length,0,DARK,DANGER,.16);
+ let progress,finalBeat=false;
+ if(typeof t.timer==='number'&&Number.isFinite(t.timer)){
+  let maxT=telegraphMax.get(t);
+  if(!maxT||t.timer>maxT){maxT=Math.max(t.timer,.35);telegraphMax.set(t,maxT);}
+  progress=Math.max(0,Math.min(1,1-t.timer/maxT));
+  finalBeat=t.timer>0&&t.timer<=Math.min(.25,maxT*.3);
+ }
+ c.save();const time=b.game.time||0;c.globalAlpha*=finalBeat?.98:(.9+Math.sin(time*6)*.06);
+ if(t.type==='circle')circleWarning(c,t.x,t.y,t.radius,time,progress,finalBeat);
+ else if(t.type==='multi_circle')for(const target of t.targets)circleWarning(c,target.x,target.y,t.radius,time,progress,finalBeat);
+ else if(t.type==='line')lineWarning(c,t.x,t.y,t.angle,t.width,t.length,progress,finalBeat);
+ else if(t.type==='multi_line')for(const angle of t.angles)lineWarning(c,t.x,t.y,angle,t.width,t.length,progress,finalBeat);
+ else if(t.type==='cone')sector(c,t.x,t.y,t.angle,t.width/2,t.length,0,DARK,DANGER,.16,progress,finalBeat);
  else if(t.type==='fullscreen'){
-  const {camera,width,height}=b.game;c.fillStyle=DARK;c.globalAlpha*=.1;c.fillRect(camera.x,camera.y,width,height);c.globalAlpha/=.1;c.strokeStyle=DANGER;c.lineWidth=2;c.strokeRect(camera.x+5,camera.y+5,width-10,height-10);
-  for(const [x,y] of [[camera.x+20,camera.y+height/2],[camera.x+width-20,camera.y+height/2]])diamond(c,x,y,12,DANGER,INK);
+  const {camera,width,height}=b.game;c.fillStyle=DARK;c.globalAlpha*=finalBeat?.16:.1;c.fillRect(camera.x,camera.y,width,height);c.globalAlpha/=finalBeat?.16:.1;c.strokeStyle=finalBeat?IVORY:DANGER;c.lineWidth=finalBeat?3.5:2;c.strokeRect(camera.x+5,camera.y+5,width-10,height-10);
+  for(const [x,y] of [[camera.x+20,camera.y+height/2],[camera.x+width-20,camera.y+height/2]])diamond(c,x,y,12,finalBeat?IVORY:DANGER,INK);
  }c.restore();
 }
 function drawBossGround(c,b){
@@ -675,7 +688,12 @@ function drawBossGround(c,b){
 function drawBossActor(c,b){
  if(!F.drawBoss(c,b))return false;
  const w=Math.max(132,b.radius*3.8),x=b.x-w/2,y=b.y-b.radius*2.05-12,pct=Math.max(0,Math.min(1,b.hp/b.maxHp));
+ const nowT=b.game?.time||0;
+ let lagState=bossHpLag.get(b);
+ if(!lagState){lagState={lag:pct,lastTime:nowT};bossHpLag.set(b,lagState);}
+ else{const dt=Math.max(0,Math.min(.1,nowT-lagState.lastTime));lagState.lastTime=nowT;lagState.lag=pct>lagState.lag?pct:Math.max(pct,lagState.lag-dt*.28);}
  c.save();c.lineWidth=1.5;c.fillStyle='#07140f';c.fillRect(x-4,y-4,w+8,19);c.strokeStyle='#e7ce99';c.strokeRect(x-4,y-4,w+8,19);
+ if(lagState.lag>pct+.002){c.fillStyle='#b36a43';c.fillRect(x+w*pct,y,w*(lagState.lag-pct),10);}
  c.fillStyle=pct>.35?'#edbd78':'#ed8c74';c.fillRect(x,y,w*pct,10);c.fillStyle=INK;for(const mark of [.35,.7])c.fillRect(x+w*mark-1,y,2,10);
  c.font='700 14px "Microsoft YaHei",sans-serif';c.textAlign='center';const titleW=Math.max(w,c.measureText(b.name).width+16);c.fillStyle='#07140ff0';c.fillRect(b.x-titleW/2,y-29,titleW,22);c.fillStyle='#fff0c3';c.fillText(b.name,b.x,y-12);
  c.font='700 10px Georgia,serif';c.lineWidth=3;c.strokeStyle='#07140f';const hp=`${Math.ceil(b.hp)} / ${b.maxHp}`;c.strokeText(hp,b.x,y+9);c.fillStyle='#fff9df';c.fillText(hp,b.x,y+9);
@@ -710,6 +728,26 @@ function drawPlayerActor(c,p,heroDraw=F.drawHero){
  if(p.dashActiveTimer>0)for(const point of (p.trail||[]).slice(-6)){if(point.a>0)heroDraw(c,p.characterId,point.x,point.y,p.radius,point.angle,true,time,point.a*.15);}
  else for(const point of p.trail||[]){c.save();c.globalAlpha*=point.a*.25;diamond(c,point.x,point.y,2,GOLD);c.restore();}
  heroDraw(c,p.characterId,p.x,p.y,p.radius,p.facingAngle,p.isMoving,time);
+ if(p._hitArc&&p._hitArc.timer>0){
+  const ratio=Math.max(0,Math.min(1,p._hitArc.timer/(p._hitArc.maxTimer||.17))),ang=p._hitArc.angle||0,span=.68;
+  const r=p.radius*(1.7-.25*(1-ratio));
+  c.save();c.globalAlpha*=ratio*.92;c.lineCap='round';
+  c.strokeStyle='#5a1814';c.lineWidth=6;c.beginPath();c.arc(p.x,p.y,r,ang-span,ang+span);c.stroke();
+  c.strokeStyle='#d64f42';c.lineWidth=3.2;c.beginPath();c.arc(p.x,p.y,r,ang-span,ang+span);c.stroke();
+  c.restore();
+ }
+ if(p._dodgeArc&&p._dodgeArc.timer>0){
+  const isTrueDodge=p._dodgeArc.kind!=='dash';
+  const ratio=Math.max(0,Math.min(1,p._dodgeArc.timer/(p._dodgeArc.maxTimer||(isTrueDodge?.16:.09))));
+  const ang=p._dodgeArc.angle!==undefined?p._dodgeArc.angle:(p.facingAngle||0);
+  const r=p.radius*(isTrueDodge?(1.15+.8*(1-ratio)):(1.05+.55*(1-ratio))),span=isTrueDodge?.82:.58;
+  c.save();c.globalAlpha*=ratio*(isTrueDodge?.96:.6);c.lineCap='round';c.strokeStyle='#b6e3eb';c.lineWidth=isTrueDodge?3.2:2.1;
+  c.beginPath();c.arc(p.x,p.y,r,ang-span,ang+span);c.stroke();
+  if(isTrueDodge){
+   c.beginPath();c.arc(p.x,p.y,r*1.14,ang+Math.PI-span*.88,ang+Math.PI+span*.88);c.stroke();
+  }
+  c.restore();
+ }
  if(p.game.playerInvincible>0)ring(c,p.x,p.y-p.radius*.45,p.radius*1.35,'#c9c8a0',.7,1.2,8);
  for(const pet of p.pets||[])pet.draw(c);c.restore();return true;
 }
@@ -4416,6 +4454,8 @@ module.exports = installChestSystem;
 // ─── 碰撞检测系统 (从 Game.js 提取) ────────────────────
 // 处理子弹↔敌人、子弹↔Boss、敌人↔玩家、敌人子弹↔玩家 四类碰撞
 
+const SFX = require('./SFX');
+
 function installCollisionSystem(Game) {
 
 	Game.prototype._checkCollisions = function (dt) {
@@ -4441,22 +4481,40 @@ function installCollisionSystem(Game) {
 					if (b._hitSet) b._hitSet.add(e);
 					e.takeDamage(b.damage, b);
 
-					// ═══ Hit-stop: 大伤害触发更长停顿 ═══
-					if (b.damage > 15) {
-						this.triggerHitPause(0.04);   // 大伤害：40ms 停顿
-					} else if (Math.random() < 0.25) {
-						this.triggerHitPause(0.02);   // 25% 概率小停顿
-					}
-
-					// ═══ Micro-knockback: 子弹击中后推敌人 ═══
+					// ═══ 受击方向与定向打击反馈 ═══
+					let dirX = 0, dirY = 0;
 					{
 						const bSpeed = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
 						if (bSpeed > 0.01) {
+							dirX = b.vx / bSpeed;
+							dirY = b.vy / bSpeed;
 							const kbStrength = 60; // 击退强度 px/s
-							e.applyKnockback(
-								(b.vx / bSpeed) * kbStrength,
-								(b.vy / bSpeed) * kbStrength
-							);
+							e.applyKnockback(dirX * kbStrength, dirY * kbStrength);
+						} else {
+							const hdx = e.x - b.x, hdy = e.y - b.y;
+							const hd = Math.hypot(hdx, hdy);
+							if (hd > 0.01) { dirX = hdx / hd; dirY = hdy / hd; }
+						}
+						e._lastHitDirX = dirX;
+						e._lastHitDirY = dirY;
+					}
+
+					// ═══ Hit-stop & 暴击/重击定向斩裂（真实暴击 85ms / 非暴击重击 150ms）═══
+					if (b.isCrit || b.damage > 15) {
+						this.triggerHitPause(0.04);   // 大伤害：40ms 停顿
+						const fired = this.particles && this.particles.critSlash &&
+							this.particles.critSlash(e.x, e.y, dirX, dirY, b.color || '#ffd700', this.time, !!b.isCrit);
+						if (fired && SFX.sfxCrit) SFX.sfxCrit();
+					} else {
+						if (Math.random() < 0.25) {
+							this.triggerHitPause(0.02);   // 25% 概率小停顿
+						}
+						if (this.particles && this.particles.feedback && this.particles.feedback.length) {
+							const lastFx = this.particles.feedback[this.particles.feedback.length - 1];
+							if (lastFx && lastFx.dirX === 0 && lastFx.dirY === 0) {
+								lastFx.dirX = dirX;
+								lastFx.dirY = dirY;
+							}
 						}
 					}
 
@@ -4500,8 +4558,19 @@ function installCollisionSystem(Game) {
 				if (dx * dx + dy * dy < rSumB * rSumB) {
 					if (b._hitSet) b._hitSet.add(boss);
 					boss.takeDamage(b.damage, b.weaponId || null);
-					// Boss 命中：更长停顿
+					// Boss 命中：普通命中仅基础定向火花（不遮挡 Boss 起手），仅真实暴击或高伤重击触发斜斩
 					this.triggerHitPause(0.06);
+					if (this.particles) {
+						const bs = Math.hypot(b.vx || 0, b.vy || 0);
+						const bdx = bs > 0.01 ? b.vx / bs : (boss.x - b.x) / (Math.hypot(boss.x - b.x, boss.y - b.y) || 1);
+						const bdy = bs > 0.01 ? b.vy / bs : (boss.y - b.y) / (Math.hypot(boss.x - b.x, boss.y - b.y) || 1);
+						if ((b.isCrit || b.damage > 25) && this.particles.critSlash) {
+							const fired = this.particles.critSlash(boss.x, boss.y, bdx, bdy, b.color || '#ffd700', this.time, !!b.isCrit);
+							if (fired && SFX.sfxCrit) SFX.sfxCrit();
+						} else if (this.particles._feedback) {
+							this.particles._feedback(boss.x, boss.y, b.color || '#e3b664', 'hit', bdx, bdy);
+						}
+					}
 					b.onHit();
 					if (!b.active) break;
 				}
@@ -4594,7 +4663,7 @@ function installCollisionSystem(Game) {
 
 module.exports = installCollisionSystem;
 
-},{}],
+},{"./SFX":"src/SFX.js"}],
 "src/ComboSystem.js":[function(require,module,exports){
 // ─── 连杀狂潮系统（从 Game.js 提取） ──────────────────────────
 // 挂载到 Game.prototype，保持 this 指向 Game 实例
@@ -9380,7 +9449,16 @@ class Game {
 
 		for (const g of this.gems) g.update(dt);
 		for (const p of this.pickups) { p.update(dt); if (this._runSettled) return; }
-		for (const boss of this.bosses) { boss.update(dt); if (this._runSettled) return; }
+		for (const boss of this.bosses) {
+			boss.update(dt);
+			if (this._runSettled) return;
+			// Boss 预警最后 250ms "收刀一拍" 提示音（同一预警只触发一次）
+			const bt = boss.telegraph;
+			if (bt && bt.type !== 'none' && bt.timer > 0 && bt.timer <= 0.25 && this._lastBossWarnTelegraph !== bt) {
+				this._lastBossWarnTelegraph = bt;
+				if (SFX.sfxBossWarning) SFX.sfxBossWarning();
+			}
+		}
 
 		// Boss 弹幕
 		for (const eb of this.enemyBullets) {
@@ -10207,7 +10285,6 @@ class Game {
 						}
 
 						this.player.dash(dashAngle);
-						SFX.sfxLevelUp(); // 临时借用音效，如果有冲刺音效更好
 					}
 					// 消耗掉点击，防止走到走位系统里（不过走位是 onTouchMove，这里是 start/end 也可以消耗）
 					this.lastTouchState = true;
@@ -10626,8 +10703,37 @@ class Game {
 	}
 
 	spawnDamageNumber(x, y, text, color, isCrit = false) {
-		// 性能保护：限制伤害数字数量
-		if (this.damageNumbers.length >= 30) return;
+		const strText = String(text);
+		const numVal = Number(text);
+		const isPlainNumber = !isCrit && Number.isFinite(numVal) && strText.trim() !== '' && color !== '#ff4444' && color !== '#ff0000';
+		const isPriority = isCrit || color === '#ff4444' || color === '#ff0000' || !isPlainNumber;
+		const nowT = this.time || 0;
+
+		// 高频普通数字 100ms 同位置合流（防飘字满屏淹没重点）
+		if (isPlainNumber && this.damageNumbers.length > 0) {
+			for (let i = this.damageNumbers.length - 1; i >= 0; i--) {
+				const d = this.damageNumbers[i];
+				if (d._plainNum && d._mergeCount < 8 && (nowT - d._spawnTime) <= 0.10) {
+					const dx = d.x - x, dy = d.y - y;
+					if (dx * dx + dy * dy <= 28 * 28) {
+						d._numVal += numVal;
+						d.text = String(Math.round(d._numVal));
+						d._mergeCount++;
+						d.a = Math.min(1, d.a + 0.18);
+						d.scale = Math.min(1.28, 1 + d._mergeCount * 0.05);
+						return;
+					}
+				}
+			}
+		}
+
+		// 性能保护：30 条软预算，高优先（受击/暴击/提示）可替换最旧普通数字
+		if (this.damageNumbers.length >= 30) {
+			if (!isPriority) return;
+			const dropIdx = this.damageNumbers.findIndex(d => !d._priority);
+			if (dropIdx >= 0) this.damageNumbers.splice(dropIdx, 1);
+			else return;
+		}
 
 		// 暴击增强视觉
 		let scale = 1;
@@ -10660,7 +10766,7 @@ class Game {
 
 		this.damageNumbers.push({
 			x, y,
-			text: String(text),
+			text: strText,
 			a: 1,
 			color,
 			vy,
@@ -10668,6 +10774,11 @@ class Game {
 			glow,
 			bounce,
 			bouncePhase: bounce ? 0 : -1,
+			_priority: isPriority,
+			_plainNum: isPlainNumber,
+			_numVal: isPlainNumber ? numVal : 0,
+			_mergeCount: 0,
+			_spawnTime: nowT,
 		});
 	}
 
@@ -12181,6 +12292,7 @@ module.exports = Input;
 const SFX = require('./SFX');
 const Gem = require('./Gem');
 const { vibrate } = require('./platform');
+const { MONSTERS: MONSTER_PALETTES } = require('./FacetedArt');
 
 function installKillSystem(Game) {
 
@@ -12310,7 +12422,40 @@ function installKillSystem(Game) {
 		this._checkComboRewards();
 
 		this.particles.enemyDeath(enemy.x, enemy.y, enemy.isElite ? '#ff8800' : '#ff0055');
+		// ═══ 几何碎裂反馈（使用怪物本体色板，零战斗 RNG 消耗）═══
+		if (this.particles && this.particles.deathShatter) {
+			const pal = MONSTER_PALETTES && MONSTER_PALETTES[enemy.type];
+			this.particles.deathShatter(
+				enemy.x, enemy.y,
+				enemy._lastHitDirX || 0, enemy._lastHitDirY || 0,
+				pal ? pal.main : '#93795c',
+				pal ? pal.light : '#e1ddbd',
+				enemy.radius || 12,
+				!!enemy.isElite
+			);
+		}
 		SFX.sfxKill();
+		// ═══ 250ms 滚动多杀窗口（3-5 / 6-11 / 12+ 分级收割回响）═══
+		if (SFX.sfxMultiKill) {
+			if (!this._recentKills) this._recentKills = [];
+			const nowT = this.time || 0;
+			this._recentKills.push(nowT);
+			const cutT = nowT - 0.25;
+			let kTrim = 0;
+			while (kTrim < this._recentKills.length && this._recentKills[kTrim] < cutT) kTrim++;
+			if (kTrim > 0) {
+				const rem = this._recentKills.length - kTrim;
+				for (let ki = 0; ki < rem; ki++) this._recentKills[ki] = this._recentKills[ki + kTrim];
+				this._recentKills.length = rem;
+			}
+			const burst = this._recentKills.length;
+			const tier = burst >= 12 ? 3 : (burst >= 6 ? 2 : (burst >= 3 ? 1 : 0));
+			if (tier > 0 && (nowT - (this._lastMultiKillSfxTime || -1) >= 0.45 || tier > (this._lastMultiKillTier || 0))) {
+				SFX.sfxMultiKill(tier);
+				this._lastMultiKillSfxTime = nowT;
+				this._lastMultiKillTier = tier;
+			}
+		}
 		if (enemy.type !== 'Bat') {
 			this.shakeAmount = 2;
 			this.shakeDuration = 0.06;
@@ -12441,7 +12586,7 @@ function installKillSystem(Game) {
 
 module.exports = installKillSystem;
 
-},{"./SFX":"src/SFX.js","./Gem":"src/Gem.js","./platform":"src/platform.js","./scenes/SpeedRunScene":"src/scenes/SpeedRunScene.js","./Relic":"src/Relic.js"}],
+},{"./SFX":"src/SFX.js","./Gem":"src/Gem.js","./platform":"src/platform.js","./FacetedArt":"src/FacetedArt.js","./scenes/SpeedRunScene":"src/scenes/SpeedRunScene.js","./Relic":"src/Relic.js"}],
 "src/MapManager.js":[function(require,module,exports){
 const Art=require('./Art');
 const {WorldScenery,PALETTES}=require('./WorldScenery');
@@ -12997,7 +13142,7 @@ module.exports={DEITIES,BLESSINGS,Pantheon,divineStage,pulseValues,blessingPrevi
 },{}],
 "src/ParticleSystem.js":[function(require,module,exports){
 const { fastSin, fastCos } = require('./MathLUT');
-const { drawImpact } = require('./SpellVfx');
+const { drawImpact, drawDeathShatter } = require('./SpellVfx');
 // ─── 粒子特效系统 ──────────────────────────
 // 轻量级粒子系统，用于爆炸、命中、收集等效果
 
@@ -13006,6 +13151,9 @@ class ParticleSystem {
         this.particles = [];
         this.maxParticles = 80; // 性能保护：最大粒子数
         this.feedback = [];
+        this.deathShatters = [];
+        this._fxSeq = 1;
+        this._lastCritTime = -1;
     }
 
     /** 发射粒子 */
@@ -13121,17 +13269,43 @@ class ParticleSystem {
         });
     }
 
-    _feedback(x, y, color, kind) {
+    /** 暴击/重击定向切痕（真实暴击 85ms 频控，非暴击重击 150ms 频控，零 Math.random） */
+    critSlash(x, y, dirX = 1, dirY = 0, color = '#e3b664', nowSec = 0, isTrueCrit = false) {
+        const minGap = isTrueCrit ? 0.085 : 0.15;
+        if (nowSec > 0 && nowSec - this._lastCritTime < minGap) return false;
+        this._lastCritTime = nowSec;
+        if (this.feedback.length >= 28) this.feedback.shift();
+        this.feedback.push({ x, y, color, kind: 'crit', isCrit: true, dirX, dirY, seed: this._fxSeq++, age: 0, life: 0.16 });
+        return true;
+    }
+
+    /** 怪物死亡切面崩解（独立轻量视觉记录，零 Math.random） */
+    deathShatter(x, y, dirX = 0, dirY = 0, main = '#7c8191', light = '#d2ddbc', radius = 12, isElite = false) {
+        if (this.deathShatters.length >= 18) {
+            if (!isElite) return;
+            this.deathShatters.shift();
+        }
+        this.deathShatters.push({
+            x, y, dirX, dirY, hasDir: dirX !== 0 || dirY !== 0,
+            main, light, radius, isElite,
+            seed: this._fxSeq++, age: 0, life: isElite ? 0.24 : 0.18,
+        });
+    }
+
+    _feedback(x, y, color, kind, dirX, dirY) {
         if (this.feedback.length >= 24) return;
         const last = this.feedback[this.feedback.length - 1];
         if (last && last.age < .06 && Math.hypot(x - last.x, y - last.y) < 14) return;
-        this.feedback.push({x, y, color, kind, age: 0, life: .26});
+        this.feedback.push({ x, y, color, kind, dirX, dirY, seed: this._fxSeq++, age: 0, life: .26 });
     }
 
     update(dt) {
         let visible = 0;
         for (const fx of this.feedback) if ((fx.age += dt) < fx.life) this.feedback[visible++] = fx;
         this.feedback.length = visible;
+        let shatters = 0;
+        for (const fx of this.deathShatters) if ((fx.age += dt) < fx.life) this.deathShatters[shatters++] = fx;
+        this.deathShatters.length = shatters;
         // 原地更新，避免创建新数组
         let alive = 0;
         for (let i = 0; i < this.particles.length; i++) {
@@ -13151,6 +13325,9 @@ class ParticleSystem {
     }
 
     draw(ctx, detail = true) {
+        for (let i = 0; i < this.deathShatters.length; i++) {
+            drawDeathShatter(ctx, this.deathShatters[i], detail);
+        }
         for (let i = Math.max(0, this.feedback.length - (detail ? 24 : 12)); i < this.feedback.length; i++) {
             drawImpact(ctx, this.feedback[i], detail);
         }
@@ -13847,7 +14024,7 @@ module.exports = {
 "src/Player.js":[function(require,module,exports){
 const { drawTracer, drawWalker, drawGunner, drawCryomancer, drawBiohazard,
     drawBerserker, drawArcane, drawEngineer, drawAssassin, setPlayerMoving } = require('./Renderer');
-const { sfxLevelUp, sfxPlayerHit } = require('./SFX');
+const { sfxLevelUp, sfxPlayerHit, sfxDodge } = require('./SFX');
 const { fastSin, fastCos } = require('./MathLUT');
 const { CharacterTraitHandler } = require('./Character');
 const { getSkinTheme } = require('./Skins');
@@ -13949,6 +14126,9 @@ class Player {
 
         // 外观主题
         this.skinTheme = null;
+        // 视觉反馈弧（受击方向弧 / 闪避冷青双弧，仅在 update 中衰减）
+        this._hitArc = null;
+        this._dodgeArc = null;
     }
 
     get might() {
@@ -14066,6 +14246,8 @@ class Player {
         // Boss减速支持
         this.slowed = 0;
         this.slowAmount = 1;
+        this._hitArc = null;
+        this._dodgeArc = null;
 
         // Auto spawn equipped pets
         if (this.game && this.game.meta && this.game.meta.data.equippedPets) {
@@ -14095,6 +14277,15 @@ class Player {
 
         // Dash cooldown tick
         if (this.dashCooldown > 0) this.dashCooldown -= dt;
+        // 视觉反馈弧衰减（绝不在 draw 中修改状态）
+        if (this._hitArc) {
+            this._hitArc.timer -= dt;
+            if (this._hitArc.timer <= 0) this._hitArc = null;
+        }
+        if (this._dodgeArc) {
+            this._dodgeArc.timer -= dt;
+            if (this._dodgeArc.timer <= 0) this._dodgeArc = null;
+        }
 
         let overrideV = null;
         if (this.dashActiveTimer > 0) {
@@ -14299,9 +14490,11 @@ class Player {
             return false;
         }
 
-        // 闪避判定（shadow_step 被动）
+        // 闪避判定（shadow_step 被动：真实闪避升级为完整双外扩弧 + 清脆尾音）
         if (this.dodgeChance > 0 && Math.random() < this.dodgeChance) {
             this.game.spawnDamageNumber(this.x, this.y - 20, 'DODGE!', '#44ffff');
+            this._dodgeArc = { kind: 'dodge', angle: this.facingAngle, timer: 0.16, maxTimer: 0.16 };
+            if (sfxDodge) sfxDodge(true);
             if (this.game.particles) {
                 this.game.particles.emit(this.x, this.y, { count: 8, speed: 100, life: 0.3, color: '#44ffff', size: 3 });
             }
@@ -14315,8 +14508,15 @@ class Player {
         const _wasAbove25 = this.hp > this.maxHp * 0.25;
         this.hp -= dmg;
         this.game.spawnDamageNumber(this.x, this.y - 20, Math.ceil(dmg), '#ff4444');
-        // 首次跌至25%血量以下，播放警告音
-        if (_wasAbove25 && this.hp > 0 && this.hp <= this.maxHp * 0.25) {
+        // 玩家受击方向弧（深暗红，仅真实扣血触发）
+        if (!continuous || !this._hitArc || this._hitArc.timer < 0.08) {
+            const hitAngle = (enemy && Number.isFinite(enemy.x) && Number.isFinite(enemy.y))
+                ? Math.atan2(enemy.y - this.y, enemy.x - this.x)
+                : this.facingAngle + Math.PI;
+            this._hitArc = { angle: hitAngle, timer: 0.17, maxTimer: 0.17 };
+        }
+        // 受击低沉闷响（SFX 内部自带 240ms 节流与命中总线闪避）
+        if (!continuous || dmg >= this.maxHp * 0.04 || (_wasAbove25 && this.hp > 0 && this.hp <= this.maxHp * 0.25)) {
             sfxPlayerHit();
         }
         // 只有单次受到超过最大生命值 15% 的巨额伤害时，才给一点微弱的提示
@@ -14445,6 +14645,8 @@ class Player {
         this.dashActiveTimer = 0.25; // 0.25秒冲刺
         this.dashAngle = angle;
         this.facingAngle = angle;
+        this._dodgeArc = { kind: 'dash', angle, timer: 0.09, maxTimer: 0.09 };
+        if (sfxDodge) sfxDodge(false);
         // 冲刺期间无敌
         this.game.playerInvincible = Math.max(this.game.playerInvincible || 0, 0.35); // 提供0.35秒无敌帧
     }
@@ -20523,7 +20725,7 @@ const SFX_CONFIG = {
     gem: { file: 'gem', volume: 0.3, proc: 'gem' },
     levelup: { file: 'levelup', volume: 0.7, proc: 'levelup' },
     boss: { file: 'boss', volume: 0.8, proc: 'boss' },
-    player_hit: { file: 'player_hit', volume: 0.6, proc: 'hit' },
+    player_hit: { file: 'player_hit', volume: 0.6, proc: 'player_hit' },
     event: { file: 'event', volume: 0.5, proc: 'event' },
     freeze: { file: 'freeze', volume: 0.4, proc: 'freeze' },
     poison: { file: 'poison', volume: 0.4, proc: 'poison' },
@@ -20538,7 +20740,75 @@ const SFX_CONFIG = {
     combo: { file: 'combo', volume: 0.5, proc: 'combo' },
     boss_phase: { file: 'boss_phase', volume: 0.6, proc: 'boss_phase' },
     turret: { file: 'turret', volume: 0.2, proc: 'turret' },
+    crit: { file: 'crit', volume: 0.55, proc: 'crit' },
+    dodge: { file: 'dodge', volume: 0.45, proc: 'dodge' },
+    multi_kill: { file: 'multi_kill', volume: 0.6, proc: 'multi_kill' },
+    boss_warning: { file: 'boss_warning', volume: 0.65, proc: 'boss_warning' },
 };
+
+// ─── 音频总线、并发限流、确定性音高微差与动态混音 ───
+let _hitBus = null, _accentBus = null, _survivalBus = null, _noiseBuffer = null;
+let _sfxSeq = 0, _activeVoices = 0;
+const _PITCH_CYCLE = [0.97, 1.0, 1.03, 0.99];
+const _lastPlayMs = Object.create(null);
+const _MIN_GAP_MS = {
+    shoot: 55, turret: 70, hit: 60, freeze: 70, poison: 90,
+    kill: 85, crit: 105, player_hit: 120, multi_kill: 450, boss_warning: 320,
+};
+const _SURVIVAL_EVENTS = { player_hit: 1, dodge: 1, boss: 1, boss_warning: 1, boss_phase: 1 };
+const _ACCENT_EVENTS = { crit: 1, kill: 1, multi_kill: 1, levelup: 1, evolve: 1, synergy: 1, combo: 1, explosion: 1 };
+
+function _ensureBuses(ctx) {
+    if (!ctx || _hitBus) return;
+    try {
+        _hitBus = ctx.createGain();
+        _accentBus = ctx.createGain();
+        _survivalBus = ctx.createGain();
+        _hitBus.gain.value = 1;
+        _accentBus.gain.value = 1;
+        _survivalBus.gain.value = 1;
+        _hitBus.connect(ctx.destination);
+        _accentBus.connect(ctx.destination);
+        _survivalBus.connect(ctx.destination);
+        if (ctx.createBuffer) {
+            const sr = ctx.sampleRate || 44100;
+            const len = Math.floor(sr * 0.14);
+            const buf = ctx.createBuffer(1, len, sr);
+            const ch = buf.getChannelData(0);
+            let s = 2463534242;
+            for (let i = 0; i < len; i++) {
+                s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+                ch[i] = ((s >>> 0) / 2147483648) - 1;
+            }
+            _noiseBuffer = buf;
+        }
+    } catch (e) {
+        _hitBus = _accentBus = _survivalBus = null;
+    }
+}
+
+function _busFor(ctx, name) {
+    _ensureBuses(ctx);
+    if (_SURVIVAL_EVENTS[name] && _survivalBus) return _survivalBus;
+    if (_ACCENT_EVENTS[name] && _accentBus) return _accentBus;
+    return _hitBus || ctx.destination;
+}
+
+function _duckHitBus(ctx) {
+    if (!_hitBus || !ctx) return;
+    try {
+        const now = ctx.currentTime;
+        _hitBus.gain.cancelScheduledValues(now);
+        _hitBus.gain.setValueAtTime(_hitBus.gain.value, now);
+        _hitBus.gain.linearRampToValueAtTime(0.48, now + 0.015);
+        _hitBus.gain.setValueAtTime(0.48, now + 0.11);
+        _hitBus.gain.linearRampToValueAtTime(1.0, now + 0.29);
+    } catch (e) { /* ignore */ }
+}
+
+function _nextPitch() {
+    return _PITCH_CYCLE[(_sfxSeq++) & 3];
+}
 
 // 武器音效映射
 const WEAPON_SFX = {
@@ -20607,19 +20877,149 @@ const PROCEDURAL_SFX = {
         osc.stop(ctx.currentTime + 0.1);
     },
 
-    // 命中音效 - 中频短音
-    hit: (ctx, vol) => {
+    // 命中音效 - 干脆短促的木/石接触声（带确定性音高微差）
+    hit: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const p = _nextPitch();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(340 * p, now);
+        osc.frequency.exponentialRampToValueAtTime(115 * p, now + 0.045);
+        gain.gain.setValueAtTime(vol * 0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.05);
+    },
+
+    // 暴击音效 - 低频重量下坠 + 短促旧铜裂鸣
+    crit: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const p = _nextPitch();
+        // 重量层：低频冲击
+        const low = ctx.createOscillator();
+        const lowG = ctx.createGain();
+        low.type = 'sine';
+        low.frequency.setValueAtTime(195 * p, now);
+        low.frequency.exponentialRampToValueAtTime(58, now + 0.09);
+        lowG.gain.setValueAtTime(vol * 0.42, now);
+        lowG.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+        low.connect(lowG);
+        lowG.connect(out);
+        low.start(now);
+        low.stop(now + 0.1);
+        // 材质层：旧铜短鸣
+        const brass = ctx.createOscillator();
+        const brassG = ctx.createGain();
+        brass.type = 'triangle';
+        brass.frequency.setValueAtTime(980 * p, now);
+        brass.frequency.exponentialRampToValueAtTime(620 * p, now + 0.11);
+        brassG.gain.setValueAtTime(vol * 0.22, now);
+        brassG.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        brass.connect(brassG);
+        brassG.connect(out);
+        brass.start(now);
+        brass.stop(now + 0.125);
+    },
+
+    // 主动冲刺(短风声) vs 真实闪避(短风声 + 轻微高频清脆尾音)
+    dodge: (ctx, vol, dest, isTrueDodge = true) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(440, ctx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(110, ctx.currentTime + 0.08);
-        gain.gain.setValueAtTime(vol * 0.25, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+        osc.frequency.setValueAtTime(isTrueDodge ? 380 : 320, now);
+        osc.frequency.exponentialRampToValueAtTime(isTrueDodge ? 960 : 720, now + 0.08);
+        gain.gain.setValueAtTime(vol * (isTrueDodge ? 0.24 : 0.16), now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
         osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(ctx.currentTime);
-        osc.stop(ctx.currentTime + 0.08);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.095);
+        if (isTrueDodge) {
+            const chime = ctx.createOscillator();
+            const cg = ctx.createGain();
+            chime.type = 'triangle';
+            chime.frequency.setValueAtTime(1180, now + 0.035);
+            chime.frequency.exponentialRampToValueAtTime(1560, now + 0.115);
+            cg.gain.setValueAtTime(0.001, now);
+            cg.gain.setValueAtTime(vol * 0.14, now + 0.035);
+            cg.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+            chime.connect(cg);
+            cg.connect(out);
+            chime.start(now + 0.035);
+            chime.stop(now + 0.125);
+        }
+    },
+
+    // 玩家受击 - 独立低沉下坠闷响 + 压低普攻总线
+    player_hit: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        _duckHitBus(ctx);
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(48, now + 0.13);
+        gain.gain.setValueAtTime(vol * 0.34, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.15);
+    },
+
+    // 连续清场重音（按 250ms 窗口内击杀档位强化）
+    multi_kill: (ctx, vol, dest, tier = 1) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const base = tier >= 3 ? 130 : tier === 2 ? 165 : 210;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(base * 1.4, now);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.45, now + 0.14);
+        gain.gain.setValueAtTime(vol * (0.28 + tier * 0.06), now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.16);
+        if (_noiseBuffer && ctx.createBufferSource) {
+            const src = ctx.createBufferSource();
+            src.buffer = _noiseBuffer;
+            const ng = ctx.createGain();
+            ng.gain.setValueAtTime(vol * 0.14, now);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            src.connect(ng);
+            ng.connect(out);
+            src.start(now);
+            src.stop(now + 0.1);
+        }
+    },
+
+    // Boss 重招最后一拍提示音 + 压低普攻总线
+    boss_warning: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        _duckHitBus(ctx);
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(760, now + 0.11);
+        gain.gain.setValueAtTime(vol * 0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.14);
     },
 
     // 击杀音效 - 下降音
@@ -20976,8 +21376,15 @@ function _getAudio(name) {
     return audioPool[name];
 }
 
-function _play(name, volumeMult = 1) {
+function _play(name, volumeMult = 1, extraArg) {
     if (isMuted) return;
+
+    const nowMs = Date.now();
+    const minGap = _MIN_GAP_MS[name] || 0;
+    if (minGap > 0 && nowMs - (_lastPlayMs[name] || 0) < minGap) return;
+    const isSurvival = !!_SURVIVAL_EVENTS[name];
+    if (_activeVoices >= (isSurvival ? 8 : 6)) return;
+    _lastPlayMs[name] = nowMs;
 
     const config = SFX_CONFIG[name] || { file: name, volume: 0.5, proc: 'hit' };
 
@@ -20997,13 +21404,16 @@ function _play(name, volumeMult = 1) {
         }
     }
 
-    // 使用程序化音效
+    // 使用程序化音效（接入分层混音总线与并发计数）
     if (useProcedural && webAudioCtx && PROCEDURAL_SFX[config.proc]) {
         try {
             const vol = masterVolume * sfxVolume * (config.volume || 0.5) * volumeMult;
-            PROCEDURAL_SFX[config.proc](webAudioCtx, vol);
+            const bus = _busFor(webAudioCtx, name);
+            _activeVoices++;
+            PROCEDURAL_SFX[config.proc](webAudioCtx, vol, bus, extraArg);
+            setTimeout(() => { _activeVoices = Math.max(0, _activeVoices - 1); }, 140);
         } catch (e) {
-            // 静默失败
+            _activeVoices = Math.max(0, _activeVoices - 1);
         }
     }
 }
@@ -21106,6 +21516,10 @@ function resumeBGM() {
 
 function sfxShoot() { _play('shoot'); }
 function sfxHit() { _play('hit'); }
+function sfxCrit() { _play('crit'); }
+function sfxDodge(isTrueDodge = true) { _play('dodge', 1, isTrueDodge); }
+function sfxMultiKill(tier = 1) { _play('multi_kill', 1, tier); }
+function sfxBossWarning() { _play('boss_warning'); }
 function sfxKill() { _play('kill'); }
 function sfxGem() { _play('gem'); }
 function sfxLevelUp() { _play('levelup'); }
@@ -21200,6 +21614,10 @@ module.exports = {
     resumeBGM,
     sfxShoot,
     sfxHit,
+    sfxCrit,
+    sfxDodge,
+    sfxMultiKill,
+    sfxBossWarning,
     sfxKill,
     sfxGem,
     sfxLevelUp,
@@ -22785,21 +23203,85 @@ function drawProjectileDetail(c, size, color, shape, time = 0, evolved = false) 
     }
     c.restore();
 }
+function visualHash(seed) {
+    let x = seed | 0;
+    x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
+    x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
+    x ^= x >>> 16;
+    return (x >>> 0) / 4294967296;
+}
 function drawImpact(c, fx, detail = true) {
-    const q = Math.min(1, fx.age / fx.life), theme = palette(fx.color), r = 4 + q * 16, fade = (1 - q) * .8;
+    const q = Math.min(1, fx.age / fx.life), theme = palette(fx.color), fade = (1 - q) * .85;
+    const isCrit = fx.kind === 'crit' || fx.isCrit;
+    const isHeavy = fx.kind === 'evolved' || isCrit;
+    const hasDir = fx.dirX !== undefined && fx.dirY !== undefined && (fx.dirX !== 0 || fx.dirY !== 0);
+    const baseAngle = hasDir ? Math.atan2(fx.dirY, fx.dirX) : (fx.seed || fx.x * 13) * 0.1;
+    // Crit local hitstop: 0-35ms hold bright & tight, 35-130ms snap outward and narrow.
+    const hold = isCrit ? Math.min(0.035, fx.life * 0.25) : 0;
+    const releaseQ = fx.age <= hold ? 0 : Math.min(1, (fx.age - hold) / Math.max(0.01, fx.life - hold));
+    const r = (isHeavy ? 6 : 4) + releaseQ * (isHeavy ? 22 : 14);
     c.save();
-    if(detail)glow(c, fx.x, fx.y, 10 + q * 10, theme[0], (1 - q) * .45);
-    arc(c, fx.x, fx.y, r, q, q + Math.PI * 1.5, theme[0], 1.2, fade);
-    const count = fx.kind === 'frost' || fx.kind === 'evolved' ? 6 : fx.kind === 'grove' ? 3 : 4;
+    if (isCrit) {
+        const slashAngle = baseAngle + 0.42;
+        const slashLen = (fx.age <= hold ? 16 : 16 + releaseQ * 14);
+        const slashW = fx.age <= hold ? 3.4 : Math.max(0.8, 3.2 * (1 - releaseQ));
+        const cs = Math.cos(slashAngle), sn = Math.sin(slashAngle);
+        if (detail) glow(c, fx.x, fx.y, 14 + releaseQ * 10, '#e3b664', (1 - q) * .5);
+        stroke(c, [[fx.x - cs * slashLen, fx.y - sn * slashLen], [fx.x + cs * slashLen, fx.y + sn * slashLen]], '#e3b664', slashW + 2.2, (1 - q) * .45);
+        stroke(c, [[fx.x - cs * slashLen, fx.y - sn * slashLen], [fx.x + cs * slashLen, fx.y + sn * slashLen]], '#fff3cf', slashW, Math.min(1, (1 - q) * 1.15));
+    } else if (detail) {
+        glow(c, fx.x, fx.y, 10 + releaseQ * 10, theme[0], (1 - q) * .4);
+    }
+    arc(c, fx.x, fx.y, r * (isCrit ? .78 : 1), q, q + Math.PI * 1.4, isCrit ? '#e3b664' : theme[0], isCrit ? 1.5 : 1.2, fade);
+    const count = isCrit ? (detail ? 6 : 4) : (fx.kind === 'frost' || fx.kind === 'evolved' ? 5 : fx.kind === 'grove' ? 3 : 3);
+    const seedBase = Math.imul((fx.seed | 0) || Math.round(fx.x * 7 + fx.y * 13), 31);
     for (let i = 0; i < count; i++) {
-        const a = i * 2.39996 + fx.x * .01, d = r * .8;
+        const h1 = visualHash(seedBase + i), h2 = visualHash(seedBase + i + 137);
+        let a;
+        if (hasDir && fx.kind !== 'frost') {
+            // ~70% forward along attack vector, ~30% side/back scatter.
+            a = i < Math.ceil(count * 0.7)
+                ? baseAngle + (h1 - 0.5) * 1.05
+                : baseAngle + Math.PI + (h1 - 0.5) * 1.8;
+        } else {
+            a = fx.kind === 'frost' ? i * TAU / count : i * 2.39996 + fx.x * .01;
+        }
+        const dist = (fx.age <= hold ? 3 : r * (0.65 + h2 * 0.55));
         if (fx.kind === 'grove') {
-            const px = fx.x + Math.cos(a) * d, py = fx.y - q * 16 + Math.sin(a) * d * .4;
+            const px = fx.x + Math.cos(a) * dist, py = fx.y - releaseQ * 16 + Math.sin(a) * dist * .4;
             shard(c, px, py, 3, a, theme[0], fade);
         } else if (fx.kind === 'frost') {
-            const a = i * TAU / count;
-            stroke(c, [[fx.x + Math.cos(a) * 3, fx.y + Math.sin(a) * 3], [fx.x + Math.cos(a) * (r + 5), fx.y + Math.sin(a) * (r + 5)]], theme[1], 1, fade);
-        } else stroke(c, [[fx.x + Math.cos(a) * d, fx.y + Math.sin(a) * d], [fx.x + Math.cos(a) * (d + 5 * (1 - q)), fx.y + Math.sin(a) * (d + 5 * (1 - q))]], theme[i % 2], 1.5, fade);
+            stroke(c, [[fx.x + Math.cos(a) * 3, fx.y + Math.sin(a) * 3], [fx.x + Math.cos(a) * (dist + 5), fx.y + Math.sin(a) * (dist + 5)]], theme[1], 1, fade);
+        } else if (isCrit) {
+            const px = fx.x + Math.cos(a) * dist, py = fx.y + Math.sin(a) * dist;
+            shard(c, px, py, 3.2 + h2 * 2.2, a, i % 2 === 0 ? '#fff3cf' : '#e3b664', fade);
+        } else {
+            const len = 4 + (1 - releaseQ) * 5;
+            stroke(c, [[fx.x + Math.cos(a) * dist, fx.y + Math.sin(a) * dist], [fx.x + Math.cos(a) * (dist + len), fx.y + Math.sin(a) * (dist + len)]], theme[i % 2], 1.5, fade);
+        }
+    }
+    c.restore();
+}
+function drawDeathShatter(c, fx, detail = true) {
+    const q = Math.min(1, fx.age / fx.life);
+    const fade = 1 - q;
+    const baseAngle = fx.hasDir ? Math.atan2(fx.dirY, fx.dirX) : 0;
+    const seedBase = Math.imul((fx.seed | 0) + 17, 37);
+    const count = fx.isElite ? (detail ? 6 : 4) : (detail ? 4 : 2);
+    c.save();
+    if (fx.isElite) {
+        const ringR = (fx.radius || 14) * (0.8 + q * 1.4);
+        arc(c, fx.x, fx.y, ringR, q * 0.6, q * 0.6 + TAU * 0.85, '#e3b664', 2.2 * fade, fade * 0.85);
+    }
+    for (let i = 0; i < count; i++) {
+        const h1 = visualHash(seedBase + i), h2 = visualHash(seedBase + i + 97);
+        const a = fx.hasDir ? baseAngle + (h1 - 0.5) * 1.5 : i * TAU / count + h1 * 0.5;
+        const dist = (fx.radius || 10) * 0.3 + q * (18 + h2 * 18) * (fx.isElite ? 1.35 : 1);
+        const px = fx.x + Math.cos(a) * dist;
+        const py = fx.y + Math.sin(a) * dist + q * q * 6;
+        const size = (3.5 + h2 * 3.5) * (fx.isElite ? 1.3 : 1) * (1 - q * 0.65);
+        const col = q > 0.62 && i === 0 ? '#e3b664' : (i % 2 === 0 ? fx.main : fx.light);
+        shard(c, px, py, size, a + q * 2.2, col, fade * 0.9);
     }
     c.restore();
 }
@@ -22810,7 +23292,7 @@ function drawCloneWake(c, x, y, angle, time, shooting) {
         for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + time; stroke(c, [[x + Math.cos(a) * 6, y - 10 + Math.sin(a) * 6], [x + Math.cos(a) * 11, y - 10 + Math.sin(a) * 11]], theme[1], 1, .7); }
     }
 }
-module.exports = { THEMES, beginFrame, friendlySceneAlpha, friendlyProjectileAlpha, drawInvocation, drawDomain, drawProjectileDetail, drawImpact, drawCloneWake };
+module.exports = { THEMES, visualHash, beginFrame, friendlySceneAlpha, friendlyProjectileAlpha, drawInvocation, drawDomain, drawProjectileDetail, drawImpact, drawDeathShatter, drawCloneWake };
 
 },{}],
 "src/SpriteCache.js":[function(require,module,exports){

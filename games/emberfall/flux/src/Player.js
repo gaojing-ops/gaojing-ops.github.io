@@ -1,6 +1,6 @@
 const { drawTracer, drawWalker, drawGunner, drawCryomancer, drawBiohazard,
     drawBerserker, drawArcane, drawEngineer, drawAssassin, setPlayerMoving } = require('./Renderer');
-const { sfxLevelUp, sfxPlayerHit } = require('./SFX');
+const { sfxLevelUp, sfxPlayerHit, sfxDodge } = require('./SFX');
 const { fastSin, fastCos } = require('./MathLUT');
 const { CharacterTraitHandler } = require('./Character');
 const { getSkinTheme } = require('./Skins');
@@ -102,6 +102,9 @@ class Player {
 
         // 外观主题
         this.skinTheme = null;
+        // 视觉反馈弧（受击方向弧 / 闪避冷青双弧，仅在 update 中衰减）
+        this._hitArc = null;
+        this._dodgeArc = null;
     }
 
     get might() {
@@ -219,6 +222,8 @@ class Player {
         // Boss减速支持
         this.slowed = 0;
         this.slowAmount = 1;
+        this._hitArc = null;
+        this._dodgeArc = null;
 
         // Auto spawn equipped pets
         if (this.game && this.game.meta && this.game.meta.data.equippedPets) {
@@ -248,6 +253,15 @@ class Player {
 
         // Dash cooldown tick
         if (this.dashCooldown > 0) this.dashCooldown -= dt;
+        // 视觉反馈弧衰减（绝不在 draw 中修改状态）
+        if (this._hitArc) {
+            this._hitArc.timer -= dt;
+            if (this._hitArc.timer <= 0) this._hitArc = null;
+        }
+        if (this._dodgeArc) {
+            this._dodgeArc.timer -= dt;
+            if (this._dodgeArc.timer <= 0) this._dodgeArc = null;
+        }
 
         let overrideV = null;
         if (this.dashActiveTimer > 0) {
@@ -452,9 +466,11 @@ class Player {
             return false;
         }
 
-        // 闪避判定（shadow_step 被动）
+        // 闪避判定（shadow_step 被动：真实闪避升级为完整双外扩弧 + 清脆尾音）
         if (this.dodgeChance > 0 && Math.random() < this.dodgeChance) {
             this.game.spawnDamageNumber(this.x, this.y - 20, 'DODGE!', '#44ffff');
+            this._dodgeArc = { kind: 'dodge', angle: this.facingAngle, timer: 0.16, maxTimer: 0.16 };
+            if (sfxDodge) sfxDodge(true);
             if (this.game.particles) {
                 this.game.particles.emit(this.x, this.y, { count: 8, speed: 100, life: 0.3, color: '#44ffff', size: 3 });
             }
@@ -468,8 +484,15 @@ class Player {
         const _wasAbove25 = this.hp > this.maxHp * 0.25;
         this.hp -= dmg;
         this.game.spawnDamageNumber(this.x, this.y - 20, Math.ceil(dmg), '#ff4444');
-        // 首次跌至25%血量以下，播放警告音
-        if (_wasAbove25 && this.hp > 0 && this.hp <= this.maxHp * 0.25) {
+        // 玩家受击方向弧（深暗红，仅真实扣血触发）
+        if (!continuous || !this._hitArc || this._hitArc.timer < 0.08) {
+            const hitAngle = (enemy && Number.isFinite(enemy.x) && Number.isFinite(enemy.y))
+                ? Math.atan2(enemy.y - this.y, enemy.x - this.x)
+                : this.facingAngle + Math.PI;
+            this._hitArc = { angle: hitAngle, timer: 0.17, maxTimer: 0.17 };
+        }
+        // 受击低沉闷响（SFX 内部自带 240ms 节流与命中总线闪避）
+        if (!continuous || dmg >= this.maxHp * 0.04 || (_wasAbove25 && this.hp > 0 && this.hp <= this.maxHp * 0.25)) {
             sfxPlayerHit();
         }
         // 只有单次受到超过最大生命值 15% 的巨额伤害时，才给一点微弱的提示
@@ -598,6 +621,8 @@ class Player {
         this.dashActiveTimer = 0.25; // 0.25秒冲刺
         this.dashAngle = angle;
         this.facingAngle = angle;
+        this._dodgeArc = { kind: 'dash', angle, timer: 0.09, maxTimer: 0.09 };
+        if (sfxDodge) sfxDodge(false);
         // 冲刺期间无敌
         this.game.playerInvincible = Math.max(this.game.playerInvincible || 0, 0.35); // 提供0.35秒无敌帧
     }

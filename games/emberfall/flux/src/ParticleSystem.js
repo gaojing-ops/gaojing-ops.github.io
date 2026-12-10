@@ -1,5 +1,5 @@
 const { fastSin, fastCos } = require('./MathLUT');
-const { drawImpact } = require('./SpellVfx');
+const { drawImpact, drawDeathShatter } = require('./SpellVfx');
 // ─── 粒子特效系统 ──────────────────────────
 // 轻量级粒子系统，用于爆炸、命中、收集等效果
 
@@ -8,6 +8,9 @@ class ParticleSystem {
         this.particles = [];
         this.maxParticles = 80; // 性能保护：最大粒子数
         this.feedback = [];
+        this.deathShatters = [];
+        this._fxSeq = 1;
+        this._lastCritTime = -1;
     }
 
     /** 发射粒子 */
@@ -123,17 +126,43 @@ class ParticleSystem {
         });
     }
 
-    _feedback(x, y, color, kind) {
+    /** 暴击/重击定向切痕（真实暴击 85ms 频控，非暴击重击 150ms 频控，零 Math.random） */
+    critSlash(x, y, dirX = 1, dirY = 0, color = '#e3b664', nowSec = 0, isTrueCrit = false) {
+        const minGap = isTrueCrit ? 0.085 : 0.15;
+        if (nowSec > 0 && nowSec - this._lastCritTime < minGap) return false;
+        this._lastCritTime = nowSec;
+        if (this.feedback.length >= 28) this.feedback.shift();
+        this.feedback.push({ x, y, color, kind: 'crit', isCrit: true, dirX, dirY, seed: this._fxSeq++, age: 0, life: 0.16 });
+        return true;
+    }
+
+    /** 怪物死亡切面崩解（独立轻量视觉记录，零 Math.random） */
+    deathShatter(x, y, dirX = 0, dirY = 0, main = '#7c8191', light = '#d2ddbc', radius = 12, isElite = false) {
+        if (this.deathShatters.length >= 18) {
+            if (!isElite) return;
+            this.deathShatters.shift();
+        }
+        this.deathShatters.push({
+            x, y, dirX, dirY, hasDir: dirX !== 0 || dirY !== 0,
+            main, light, radius, isElite,
+            seed: this._fxSeq++, age: 0, life: isElite ? 0.24 : 0.18,
+        });
+    }
+
+    _feedback(x, y, color, kind, dirX, dirY) {
         if (this.feedback.length >= 24) return;
         const last = this.feedback[this.feedback.length - 1];
         if (last && last.age < .06 && Math.hypot(x - last.x, y - last.y) < 14) return;
-        this.feedback.push({x, y, color, kind, age: 0, life: .26});
+        this.feedback.push({ x, y, color, kind, dirX, dirY, seed: this._fxSeq++, age: 0, life: .26 });
     }
 
     update(dt) {
         let visible = 0;
         for (const fx of this.feedback) if ((fx.age += dt) < fx.life) this.feedback[visible++] = fx;
         this.feedback.length = visible;
+        let shatters = 0;
+        for (const fx of this.deathShatters) if ((fx.age += dt) < fx.life) this.deathShatters[shatters++] = fx;
+        this.deathShatters.length = shatters;
         // 原地更新，避免创建新数组
         let alive = 0;
         for (let i = 0; i < this.particles.length; i++) {
@@ -153,6 +182,9 @@ class ParticleSystem {
     }
 
     draw(ctx, detail = true) {
+        for (let i = 0; i < this.deathShatters.length; i++) {
+            drawDeathShatter(ctx, this.deathShatters[i], detail);
+        }
         for (let i = Math.max(0, this.feedback.length - (detail ? 24 : 12)); i < this.feedback.length; i++) {
             drawImpact(ctx, this.feedback[i], detail);
         }

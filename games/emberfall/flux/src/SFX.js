@@ -20,7 +20,7 @@ const SFX_CONFIG = {
     gem: { file: 'gem', volume: 0.3, proc: 'gem' },
     levelup: { file: 'levelup', volume: 0.7, proc: 'levelup' },
     boss: { file: 'boss', volume: 0.8, proc: 'boss' },
-    player_hit: { file: 'player_hit', volume: 0.6, proc: 'hit' },
+    player_hit: { file: 'player_hit', volume: 0.6, proc: 'player_hit' },
     event: { file: 'event', volume: 0.5, proc: 'event' },
     freeze: { file: 'freeze', volume: 0.4, proc: 'freeze' },
     poison: { file: 'poison', volume: 0.4, proc: 'poison' },
@@ -35,7 +35,75 @@ const SFX_CONFIG = {
     combo: { file: 'combo', volume: 0.5, proc: 'combo' },
     boss_phase: { file: 'boss_phase', volume: 0.6, proc: 'boss_phase' },
     turret: { file: 'turret', volume: 0.2, proc: 'turret' },
+    crit: { file: 'crit', volume: 0.55, proc: 'crit' },
+    dodge: { file: 'dodge', volume: 0.45, proc: 'dodge' },
+    multi_kill: { file: 'multi_kill', volume: 0.6, proc: 'multi_kill' },
+    boss_warning: { file: 'boss_warning', volume: 0.65, proc: 'boss_warning' },
 };
+
+// ─── 音频总线、并发限流、确定性音高微差与动态混音 ───
+let _hitBus = null, _accentBus = null, _survivalBus = null, _noiseBuffer = null;
+let _sfxSeq = 0, _activeVoices = 0;
+const _PITCH_CYCLE = [0.97, 1.0, 1.03, 0.99];
+const _lastPlayMs = Object.create(null);
+const _MIN_GAP_MS = {
+    shoot: 55, turret: 70, hit: 60, freeze: 70, poison: 90,
+    kill: 85, crit: 105, player_hit: 120, multi_kill: 450, boss_warning: 320,
+};
+const _SURVIVAL_EVENTS = { player_hit: 1, dodge: 1, boss: 1, boss_warning: 1, boss_phase: 1 };
+const _ACCENT_EVENTS = { crit: 1, kill: 1, multi_kill: 1, levelup: 1, evolve: 1, synergy: 1, combo: 1, explosion: 1 };
+
+function _ensureBuses(ctx) {
+    if (!ctx || _hitBus) return;
+    try {
+        _hitBus = ctx.createGain();
+        _accentBus = ctx.createGain();
+        _survivalBus = ctx.createGain();
+        _hitBus.gain.value = 1;
+        _accentBus.gain.value = 1;
+        _survivalBus.gain.value = 1;
+        _hitBus.connect(ctx.destination);
+        _accentBus.connect(ctx.destination);
+        _survivalBus.connect(ctx.destination);
+        if (ctx.createBuffer) {
+            const sr = ctx.sampleRate || 44100;
+            const len = Math.floor(sr * 0.14);
+            const buf = ctx.createBuffer(1, len, sr);
+            const ch = buf.getChannelData(0);
+            let s = 2463534242;
+            for (let i = 0; i < len; i++) {
+                s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+                ch[i] = ((s >>> 0) / 2147483648) - 1;
+            }
+            _noiseBuffer = buf;
+        }
+    } catch (e) {
+        _hitBus = _accentBus = _survivalBus = null;
+    }
+}
+
+function _busFor(ctx, name) {
+    _ensureBuses(ctx);
+    if (_SURVIVAL_EVENTS[name] && _survivalBus) return _survivalBus;
+    if (_ACCENT_EVENTS[name] && _accentBus) return _accentBus;
+    return _hitBus || ctx.destination;
+}
+
+function _duckHitBus(ctx) {
+    if (!_hitBus || !ctx) return;
+    try {
+        const now = ctx.currentTime;
+        _hitBus.gain.cancelScheduledValues(now);
+        _hitBus.gain.setValueAtTime(_hitBus.gain.value, now);
+        _hitBus.gain.linearRampToValueAtTime(0.48, now + 0.015);
+        _hitBus.gain.setValueAtTime(0.48, now + 0.11);
+        _hitBus.gain.linearRampToValueAtTime(1.0, now + 0.29);
+    } catch (e) { /* ignore */ }
+}
+
+function _nextPitch() {
+    return _PITCH_CYCLE[(_sfxSeq++) & 3];
+}
 
 // 武器音效映射
 const WEAPON_SFX = {
@@ -104,19 +172,149 @@ const PROCEDURAL_SFX = {
         osc.stop(ctx.currentTime + 0.1);
     },
 
-    // 命中音效 - 中频短音
-    hit: (ctx, vol) => {
+    // 命中音效 - 干脆短促的木/石接触声（带确定性音高微差）
+    hit: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const p = _nextPitch();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(340 * p, now);
+        osc.frequency.exponentialRampToValueAtTime(115 * p, now + 0.045);
+        gain.gain.setValueAtTime(vol * 0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.05);
+    },
+
+    // 暴击音效 - 低频重量下坠 + 短促旧铜裂鸣
+    crit: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const p = _nextPitch();
+        // 重量层：低频冲击
+        const low = ctx.createOscillator();
+        const lowG = ctx.createGain();
+        low.type = 'sine';
+        low.frequency.setValueAtTime(195 * p, now);
+        low.frequency.exponentialRampToValueAtTime(58, now + 0.09);
+        lowG.gain.setValueAtTime(vol * 0.42, now);
+        lowG.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+        low.connect(lowG);
+        lowG.connect(out);
+        low.start(now);
+        low.stop(now + 0.1);
+        // 材质层：旧铜短鸣
+        const brass = ctx.createOscillator();
+        const brassG = ctx.createGain();
+        brass.type = 'triangle';
+        brass.frequency.setValueAtTime(980 * p, now);
+        brass.frequency.exponentialRampToValueAtTime(620 * p, now + 0.11);
+        brassG.gain.setValueAtTime(vol * 0.22, now);
+        brassG.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        brass.connect(brassG);
+        brassG.connect(out);
+        brass.start(now);
+        brass.stop(now + 0.125);
+    },
+
+    // 主动冲刺(短风声) vs 真实闪避(短风声 + 轻微高频清脆尾音)
+    dodge: (ctx, vol, dest, isTrueDodge = true) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(440, ctx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(110, ctx.currentTime + 0.08);
-        gain.gain.setValueAtTime(vol * 0.25, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+        osc.frequency.setValueAtTime(isTrueDodge ? 380 : 320, now);
+        osc.frequency.exponentialRampToValueAtTime(isTrueDodge ? 960 : 720, now + 0.08);
+        gain.gain.setValueAtTime(vol * (isTrueDodge ? 0.24 : 0.16), now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
         osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(ctx.currentTime);
-        osc.stop(ctx.currentTime + 0.08);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.095);
+        if (isTrueDodge) {
+            const chime = ctx.createOscillator();
+            const cg = ctx.createGain();
+            chime.type = 'triangle';
+            chime.frequency.setValueAtTime(1180, now + 0.035);
+            chime.frequency.exponentialRampToValueAtTime(1560, now + 0.115);
+            cg.gain.setValueAtTime(0.001, now);
+            cg.gain.setValueAtTime(vol * 0.14, now + 0.035);
+            cg.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+            chime.connect(cg);
+            cg.connect(out);
+            chime.start(now + 0.035);
+            chime.stop(now + 0.125);
+        }
+    },
+
+    // 玩家受击 - 独立低沉下坠闷响 + 压低普攻总线
+    player_hit: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        _duckHitBus(ctx);
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(48, now + 0.13);
+        gain.gain.setValueAtTime(vol * 0.34, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.15);
+    },
+
+    // 连续清场重音（按 250ms 窗口内击杀档位强化）
+    multi_kill: (ctx, vol, dest, tier = 1) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const base = tier >= 3 ? 130 : tier === 2 ? 165 : 210;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(base * 1.4, now);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.45, now + 0.14);
+        gain.gain.setValueAtTime(vol * (0.28 + tier * 0.06), now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.16);
+        if (_noiseBuffer && ctx.createBufferSource) {
+            const src = ctx.createBufferSource();
+            src.buffer = _noiseBuffer;
+            const ng = ctx.createGain();
+            ng.gain.setValueAtTime(vol * 0.14, now);
+            ng.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            src.connect(ng);
+            ng.connect(out);
+            src.start(now);
+            src.stop(now + 0.1);
+        }
+    },
+
+    // Boss 重招最后一拍提示音 + 压低普攻总线
+    boss_warning: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        _duckHitBus(ctx);
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(760, now + 0.11);
+        gain.gain.setValueAtTime(vol * 0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.14);
     },
 
     // 击杀音效 - 下降音
@@ -473,8 +671,15 @@ function _getAudio(name) {
     return audioPool[name];
 }
 
-function _play(name, volumeMult = 1) {
+function _play(name, volumeMult = 1, extraArg) {
     if (isMuted) return;
+
+    const nowMs = Date.now();
+    const minGap = _MIN_GAP_MS[name] || 0;
+    if (minGap > 0 && nowMs - (_lastPlayMs[name] || 0) < minGap) return;
+    const isSurvival = !!_SURVIVAL_EVENTS[name];
+    if (_activeVoices >= (isSurvival ? 8 : 6)) return;
+    _lastPlayMs[name] = nowMs;
 
     const config = SFX_CONFIG[name] || { file: name, volume: 0.5, proc: 'hit' };
 
@@ -494,13 +699,16 @@ function _play(name, volumeMult = 1) {
         }
     }
 
-    // 使用程序化音效
+    // 使用程序化音效（接入分层混音总线与并发计数）
     if (useProcedural && webAudioCtx && PROCEDURAL_SFX[config.proc]) {
         try {
             const vol = masterVolume * sfxVolume * (config.volume || 0.5) * volumeMult;
-            PROCEDURAL_SFX[config.proc](webAudioCtx, vol);
+            const bus = _busFor(webAudioCtx, name);
+            _activeVoices++;
+            PROCEDURAL_SFX[config.proc](webAudioCtx, vol, bus, extraArg);
+            setTimeout(() => { _activeVoices = Math.max(0, _activeVoices - 1); }, 140);
         } catch (e) {
-            // 静默失败
+            _activeVoices = Math.max(0, _activeVoices - 1);
         }
     }
 }
@@ -603,6 +811,10 @@ function resumeBGM() {
 
 function sfxShoot() { _play('shoot'); }
 function sfxHit() { _play('hit'); }
+function sfxCrit() { _play('crit'); }
+function sfxDodge(isTrueDodge = true) { _play('dodge', 1, isTrueDodge); }
+function sfxMultiKill(tier = 1) { _play('multi_kill', 1, tier); }
+function sfxBossWarning() { _play('boss_warning'); }
 function sfxKill() { _play('kill'); }
 function sfxGem() { _play('gem'); }
 function sfxLevelUp() { _play('levelup'); }
@@ -697,6 +909,10 @@ module.exports = {
     resumeBGM,
     sfxShoot,
     sfxHit,
+    sfxCrit,
+    sfxDodge,
+    sfxMultiKill,
+    sfxBossWarning,
     sfxKill,
     sfxGem,
     sfxLevelUp,

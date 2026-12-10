@@ -88,7 +88,13 @@ export function mountFlux(runtime,platform){
   const key=event.key.toLowerCase();
   if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(key)&&canPlay()){event.preventDefault();keys.add(key);return;}
   if((key==='p'||key==='escape')&&!event.repeat&&game.isRunning){event.preventDefault();togglePause();return;}
-  if((key===' '||key==='e')&&canPlay()&&!event.target.closest?.('button,a')){event.preventDefault();if(!event.repeat){if(key==='e')game.skillSystem?.tryUse();else game.player.dash(Math.hypot(keyboardVector.x,keyboardVector.y)>.1?Math.atan2(keyboardVector.y,keyboardVector.x):game.player.facingAngle);}}
+  if((key===' '||key==='e')&&canPlay()){
+   const active=document.activeElement;
+   if(active&&active!==document.body&&active.closest?.('button,a')&&!active.closest?.('#camp-host,#folio-host,dialog'))active.blur?.();
+   event.preventDefault();
+   if(!event.repeat){if(key==='e')game.skillSystem?.tryUse();else game.player.dash(Math.hypot(keyboardVector.x,keyboardVector.y)>.1?Math.atan2(keyboardVector.y,keyboardVector.x):game.player.facingAngle);}
+   return;
+  }
   if(/^[1-5]$/.test(key)&&!event.repeat){
    const idx=Number(key)-1;
    if(sm.currentSceneName==='upgrade'){event.preventDefault();const option=sm.currentScene.options[idx];if(option)chooseUpgrade(sm.currentScene,option);}

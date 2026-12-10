@@ -1,6 +1,8 @@
 // ─── 碰撞检测系统 (从 Game.js 提取) ────────────────────
 // 处理子弹↔敌人、子弹↔Boss、敌人↔玩家、敌人子弹↔玩家 四类碰撞
 
+const SFX = require('./SFX');
+
 function installCollisionSystem(Game) {
 
 	Game.prototype._checkCollisions = function (dt) {
@@ -26,22 +28,40 @@ function installCollisionSystem(Game) {
 					if (b._hitSet) b._hitSet.add(e);
 					e.takeDamage(b.damage, b);
 
-					// ═══ Hit-stop: 大伤害触发更长停顿 ═══
-					if (b.damage > 15) {
-						this.triggerHitPause(0.04);   // 大伤害：40ms 停顿
-					} else if (Math.random() < 0.25) {
-						this.triggerHitPause(0.02);   // 25% 概率小停顿
-					}
-
-					// ═══ Micro-knockback: 子弹击中后推敌人 ═══
+					// ═══ 受击方向与定向打击反馈 ═══
+					let dirX = 0, dirY = 0;
 					{
 						const bSpeed = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
 						if (bSpeed > 0.01) {
+							dirX = b.vx / bSpeed;
+							dirY = b.vy / bSpeed;
 							const kbStrength = 60; // 击退强度 px/s
-							e.applyKnockback(
-								(b.vx / bSpeed) * kbStrength,
-								(b.vy / bSpeed) * kbStrength
-							);
+							e.applyKnockback(dirX * kbStrength, dirY * kbStrength);
+						} else {
+							const hdx = e.x - b.x, hdy = e.y - b.y;
+							const hd = Math.hypot(hdx, hdy);
+							if (hd > 0.01) { dirX = hdx / hd; dirY = hdy / hd; }
+						}
+						e._lastHitDirX = dirX;
+						e._lastHitDirY = dirY;
+					}
+
+					// ═══ Hit-stop & 暴击/重击定向斩裂（真实暴击 85ms / 非暴击重击 150ms）═══
+					if (b.isCrit || b.damage > 15) {
+						this.triggerHitPause(0.04);   // 大伤害：40ms 停顿
+						const fired = this.particles && this.particles.critSlash &&
+							this.particles.critSlash(e.x, e.y, dirX, dirY, b.color || '#ffd700', this.time, !!b.isCrit);
+						if (fired && SFX.sfxCrit) SFX.sfxCrit();
+					} else {
+						if (Math.random() < 0.25) {
+							this.triggerHitPause(0.02);   // 25% 概率小停顿
+						}
+						if (this.particles && this.particles.feedback && this.particles.feedback.length) {
+							const lastFx = this.particles.feedback[this.particles.feedback.length - 1];
+							if (lastFx && lastFx.dirX === 0 && lastFx.dirY === 0) {
+								lastFx.dirX = dirX;
+								lastFx.dirY = dirY;
+							}
 						}
 					}
 
@@ -85,8 +105,19 @@ function installCollisionSystem(Game) {
 				if (dx * dx + dy * dy < rSumB * rSumB) {
 					if (b._hitSet) b._hitSet.add(boss);
 					boss.takeDamage(b.damage, b.weaponId || null);
-					// Boss 命中：更长停顿
+					// Boss 命中：普通命中仅基础定向火花（不遮挡 Boss 起手），仅真实暴击或高伤重击触发斜斩
 					this.triggerHitPause(0.06);
+					if (this.particles) {
+						const bs = Math.hypot(b.vx || 0, b.vy || 0);
+						const bdx = bs > 0.01 ? b.vx / bs : (boss.x - b.x) / (Math.hypot(boss.x - b.x, boss.y - b.y) || 1);
+						const bdy = bs > 0.01 ? b.vy / bs : (boss.y - b.y) / (Math.hypot(boss.x - b.x, boss.y - b.y) || 1);
+						if ((b.isCrit || b.damage > 25) && this.particles.critSlash) {
+							const fired = this.particles.critSlash(boss.x, boss.y, bdx, bdy, b.color || '#ffd700', this.time, !!b.isCrit);
+							if (fired && SFX.sfxCrit) SFX.sfxCrit();
+						} else if (this.particles._feedback) {
+							this.particles._feedback(boss.x, boss.y, b.color || '#e3b664', 'hit', bdx, bdy);
+						}
+					}
 					b.onHit();
 					if (!b.active) break;
 				}
