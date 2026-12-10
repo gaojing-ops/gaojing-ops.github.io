@@ -458,9 +458,10 @@ module.exports.ACHIEVEMENT_DEFS = ACHIEVEMENT_DEFS;
 // Shared native art, matching the first courtyard. Gameplay IDs remain unchanged.
 const Facets=require('./FacetedArt');
 const Vfx=require('./SpellVfx');
-module.exports={...Facets,...require('./BattleArt'),...require('./NightMagic'),...require('./WeaponArt'),drawImpact:Vfx.drawImpact,drawDeathShatter:Vfx.drawDeathShatter,HEROES:Object.keys(Facets.HEROES),MONSTERS:Object.keys(Facets.MONSTERS)};
+const RP=require('./RunPresentation');
+module.exports={...Facets,...require('./BattleArt'),...require('./NightMagic'),...require('./WeaponArt'),drawImpact:Vfx.drawImpact,drawDeathShatter:Vfx.drawDeathShatter,runPresentation:RP,HEROES:Object.keys(Facets.HEROES),MONSTERS:Object.keys(Facets.MONSTERS)};
 
-},{"./FacetedArt":"src/FacetedArt.js","./SpellVfx":"src/SpellVfx.js","./BattleArt":"src/BattleArt.js","./NightMagic":"src/NightMagic.js","./WeaponArt":"src/WeaponArt.js"}],
+},{"./FacetedArt":"src/FacetedArt.js","./SpellVfx":"src/SpellVfx.js","./RunPresentation":"src/RunPresentation.js","./BattleArt":"src/BattleArt.js","./NightMagic":"src/NightMagic.js","./WeaponArt":"src/WeaponArt.js"}],
 "src/ArtLayout.js":[function(require,module,exports){
 // Generated sprite atlas coordinates; source images are preserved.
 module.exports = {"heroes":{"width":1254,"height":1254,"columns":3,"rows":3,"rects":[[0,23,418,375],[419,0,417,398],[837,31,399,365],[0,398,418,420],[418,398,418,420],[836,401,406,413],[17,818,401,436],[418,818,418,422],[836,825,404,429]],"alpha":[0,255],"bytes":2305417},"terrain":{"width":1536,"height":1024,"columns":3,"rows":2,"rects":[[0,0,512,512],[512,0,512,512],[1024,0,512,512],[0,512,512,512],[512,512,512,512],[1024,512,512,512]],"alpha":[255,255],"bytes":3600923},"monsters":{"width":1254,"height":1254,"columns":6,"rows":6,"rects":[[0,23,216,189],[216,17,213,195],[429,0,198,212],[627,17,210,195],[837,30,202,182],[1039,5,215,207],[0,212,216,200],[216,212,213,200],[429,212,198,200],[627,212,210,200],[837,212,202,200],[1039,212,201,200],[0,412,216,195],[216,412,213,195],[429,412,198,195],[627,412,210,195],[837,412,202,195],[1039,412,215,195],[0,607,216,208],[216,607,213,208],[429,607,198,208],[627,607,210,208],[837,607,202,208],[1039,607,201,208],[0,815,216,188],[216,815,213,188],[429,815,198,188],[627,815,210,188],[837,815,202,188],[1039,815,205,188],[0,1003,216,251],[216,1003,213,251],[429,1003,198,251],[627,1003,210,251],[837,1003,202,251],[1039,1003,215,251]],"alpha":[0,255],"bytes":2790439},"bosses":{"width":1983,"height":793,"columns":5,"rows":2,"rects":[[0,0,379,392],[379,0,405,392],[784,0,420,392],[1204,0,384,392],[1588,0,395,392],[0,392,379,401],[379,392,405,401],[784,392,420,401],[1204,392,384,401],[1588,392,395,401]],"alpha":[0,255],"bytes":3244105}};
@@ -624,6 +625,7 @@ module.exports = { AURA_TYPES, updateAuras, drawAuras };
 // Presentation only. Geometry reads the original actors and warning records.
 // Warm terracotta marks hostile attacks; friendly elements retain muted pigments.
 const F=require('./FacetedArt');
+const RP=require('./RunPresentation');
 const TAU=Math.PI*2,INK='#0b1713',BONE='#f5e4bc',DANGER='#ed8669',DARK='#8f3f31',GOLD='#e7bd70',IVORY='#fff0bd';
 const telegraphMax=new WeakMap();
 const bossHpLag=new WeakMap();
@@ -692,12 +694,14 @@ function drawBossActor(c,b){
  let lagState=bossHpLag.get(b);
  if(!lagState){lagState={lag:pct,lastTime:nowT};bossHpLag.set(b,lagState);}
  else{const dt=Math.max(0,Math.min(.1,nowT-lagState.lastTime));lagState.lastTime=nowT;lagState.lag=pct>lagState.lag?pct:Math.max(pct,lagState.lag-dt*.28);}
- c.save();c.lineWidth=1.5;c.fillStyle='#07140f';c.fillRect(x-4,y-4,w+8,19);c.strokeStyle='#e7ce99';c.strokeRect(x-4,y-4,w+8,19);
+ const pulse=RP.getBossPhasePulse(b.game,b);
+ c.save();c.lineWidth=pulse?(1.5+pulse.ratio*1.4):1.5;c.fillStyle='#07140f';c.fillRect(x-4,y-4,w+8,19);c.strokeStyle=pulse?(pulse.phase>=3?'#d6624f':IVORY):(b.phase>=3?'#cf785c':'#e7ce99');c.strokeRect(x-4,y-4,w+8,19);
  if(lagState.lag>pct+.002){c.fillStyle='#b36a43';c.fillRect(x+w*pct,y,w*(lagState.lag-pct),10);}
  c.fillStyle=pct>.35?'#edbd78':'#ed8c74';c.fillRect(x,y,w*pct,10);c.fillStyle=INK;for(const mark of [.35,.7])c.fillRect(x+w*mark-1,y,2,10);
  c.font='700 14px "Microsoft YaHei",sans-serif';c.textAlign='center';const titleW=Math.max(w,c.measureText(b.name).width+16);c.fillStyle='#07140ff0';c.fillRect(b.x-titleW/2,y-29,titleW,22);c.fillStyle='#fff0c3';c.fillText(b.name,b.x,y-12);
  c.font='700 10px Georgia,serif';c.lineWidth=3;c.strokeStyle='#07140f';const hp=`${Math.ceil(b.hp)} / ${b.maxHp}`;c.strokeText(hp,b.x,y+9);c.fillStyle='#fff9df';c.fillText(hp,b.x,y+9);
- for(let i=0;i<(b.phase||1);i++)diamond(c,b.x+(i-((b.phase||1)-1)/2)*9,y+23,3,b.phase===3?DANGER:GOLD);
+ const curPhase=b.phase||1;
+ for(let i=0;i<3;i++){const px=b.x+(i-1)*10;const filled=i<curPhase;const col=i===2&&curPhase>=3?'#d6624f':GOLD;polygon(c,[[px,y+20],[px+3.2,y+23],[px,y+26],[px-3.2,y+23]],filled?col:null,col);}
  if(b.slowed>0){ring(c,b.x,b.y+b.radius*.55,b.radius*1.25,'#addce8',.7,.4);F.drawIcon(c,'snow',b.x+b.radius-5,b.y-b.radius*1.5,19);}
  if(b.shield>0)ring(c,b.x,b.y-b.radius*.45,b.radius*1.55,'#a8bbb5',.75,1.25,8);c.restore();return true;
 }
@@ -712,8 +716,29 @@ function drawEnemyActor(c,e){
  F.drawMonster(c,e);
  if(e.frozen>0){c.save();c.globalAlpha*=.65;for(const side of [-1,1])polygon(c,[[e.x+side*r*1.05,e.y+r*.6],[e.x+side*r*1.3,e.y-r*.7],[e.x+side*r*.6,e.y-r*1.3],[e.x+side*r*.5,e.y+r*.6]],'#8baead','#d2dfce');c.restore();}
  if(e.shield>0||e.invincibleTimer>0)ring(c,e.x,e.y-r*.5,r*1.4,e.invincibleTimer>0?GOLD:'#a4b8bc',.75,1.2,8);
- if(e.isElite){F.drawIcon(c,'crown',e.x-9,e.y-r*2.5-15,18);ring(c,e.x,e.y+r*.8,r*1.4,GOLD,.65,.38);if(e.game.qualityLevel>=.5)for(let i=0;i<(e._affixColors||[]).length;i++)diamond(c,e.x+(i-((e._affixColors.length-1)/2))*9,e.y-r*2.5-18,3,F.pigment(e._affixColors[i]).main);}
- if(e._isBounty)F.drawIcon(c,'coin',e.x-8,e.y-r*2.5-34,16);c.restore();return true;
+ // 统一特殊敌人单一主徽记：赏金 > 索魂者 > Boss先锋 > 精英（避免多层大图标堆叠）
+ const identity=RP.getEnemyIdentity(e.game,e);
+ if(identity==='bounty'){
+  const by=e.y-r*2.5-10;
+  polygon(c,[[e.x,by-10],[e.x+8,by],[e.x,by+10],[e.x-8,by]],null,'#e3b664');
+  F.drawIcon(c,'coin',e.x-7,by-7,14);
+  ring(c,e.x,e.y+r*.8,r*1.45,'#e3b664',.75,.38);
+ }else if(identity==='reaper'){
+  const by=e.y-r*2.5-8;
+  polygon(c,[[e.x-7,by-7],[e.x,by+6],[e.x+7,by-7],[e.x,by-2]],'#aa91c6',INK);
+  ring(c,e.x,e.y+r*.8,r*1.45,'#aa91c6',.7,.38);
+ }else if(identity==='vanguard'){
+  const by=e.y-r*2.5-8;
+  polygon(c,[[e.x-7,by-6],[e.x+7,by-6],[e.x+6,by+2],[e.x,by+8],[e.x-6,by+2]],'#b86552',IVORY);
+  ring(c,e.x,e.y+r*.8,r*1.45,'#b86552',.7,.38);
+ }else if(identity==='elite'||e.isElite){
+  F.drawIcon(c,'crown',e.x-9,e.y-r*2.5-15,18);
+  ring(c,e.x,e.y+r*.8,r*1.4,GOLD,.65,.38);
+ }
+ if(e.isElite&&e.game.qualityLevel>=.5){
+  for(let i=0;i<(e._affixColors||[]).length;i++)diamond(c,e.x+(i-((e._affixColors.length-1)/2))*9,e.y-r*2.5-22,3,F.pigment(e._affixColors[i]).main);
+ }
+ c.restore();return true;
 }
 function drawHostileProjectiles(c,group,color){
  if(!group.length)return;c.save();c.fillStyle='#873f35';c.strokeStyle=DANGER;c.lineWidth=1.6;
@@ -760,7 +785,7 @@ function drawPlayerFocus(c,p){
 }
 module.exports={drawTelegraph,drawBossGround,drawBossActor,drawEnemyGround,drawEnemyActor,drawHostileProjectiles,drawMortarWarnings,drawPlayerActor,drawPlayerFocus,drawPulse,circleWarning,lineWarning,sector};
 
-},{"./FacetedArt":"src/FacetedArt.js"}],
+},{"./FacetedArt":"src/FacetedArt.js","./RunPresentation":"src/RunPresentation.js"}],
 "src/Boss.js":[function(require,module,exports){
 // ─── Boss 系统 ──────────────────────────
 // Boss 每 5 分钟出现，拥有技能和预警机制
@@ -8412,6 +8437,7 @@ const MapManager = require('./MapManager');
 
 const { drawDamageNumber } = require('./Renderer');
 const SFX = require('./SFX');
+const RunPresentation = require('./RunPresentation');
 const { applyCurses } = require('./CurseSystem');
 const { SynergySystem } = require('./SynergySystem');
 const { EventEnhancer } = require('./EventEnhancer');
@@ -8487,7 +8513,7 @@ class Game {
 		// 敌人对象池：250预分配，游戏循环内严禁 new Enemy()
 		this.enemyPool = new ObjectPool(
 			() => new Enemy(this, 0, 0, 'Bat'),
-			(e) => { e.active = false; e.knockbackVx = 0; e.knockbackVy = 0; },
+			(e) => { e.active = false; e.knockbackVx = 0; e.knockbackVy = 0; RunPresentation.clearSpecialEnemy(this, e); },
 			250
 		);
 		// 传送回收计时器（每0.5秒检查远距离敌人）
@@ -9456,6 +9482,8 @@ class Game {
 				if (SFX.sfxBossWarning) SFX.sfxBossWarning();
 			}
 		}
+		// 局内演出状态推进（在 Boss 压缩前捕获阶段变化与击杀破印）
+		RunPresentation.updatePresentation(this, dt);
 
 		// Boss 弹幕
 		for (const eb of this.enemyBullets) {
@@ -10439,6 +10467,7 @@ class Game {
 			if (this.enemies[i].active) {
 				this.enemies[activeCount++] = this.enemies[i];
 			} else {
+				RunPresentation.clearSpecialEnemy(this, this.enemies[i]);
 				this.enemyPool.release(this.enemies[i]);
 			}
 		}
@@ -10818,7 +10847,7 @@ installRenderSystem(Game);
 
 module.exports = Game;
 
-},{"./Input":"src/Input.js","./FusionGuidance":"src/FusionGuidance.js","./Pantheon":"src/Pantheon.js","./Relic":"src/Relic.js","./Player":"src/Player.js","./Enemy":"src/Enemy.js","./Weapons":"src/Weapons.js","./Gem":"src/Gem.js","./Boss":"src/Boss.js","./Pickup":"src/Pickup.js","./EventSystem":"src/EventSystem.js","./ParticleSystem":"src/ParticleSystem.js","./MapManager":"src/MapManager.js","./Renderer":"src/Renderer.js","./SFX":"src/SFX.js","./CurseSystem":"src/CurseSystem.js","./SynergySystem":"src/SynergySystem.js","./EventEnhancer":"src/EventEnhancer.js","./AchievementSystem":"src/AchievementSystem.js","./UpgradeSystem":"src/UpgradeSystem.js","./platform":"src/platform.js","./MetaSystem":"src/MetaSystem.js","./Character":"src/Character.js","./DailyChallenge":"src/DailyChallenge.js","./UIRenderer":"src/UIRenderer.js","./WeaponCombos":"src/WeaponCombos.js","./HUD":"src/HUD.js","./ComboSystem":"src/ComboSystem.js","./SpawnSystem":"src/SpawnSystem.js","./CollisionSystem":"src/CollisionSystem.js","./ChestSystem":"src/ChestSystem.js","./KillSystem":"src/KillSystem.js","./RenderSystem":"src/RenderSystem.js","./SpriteCache":"src/SpriteCache.js","./ObjectPool":"src/ObjectPool.js","./Bullet":"src/Bullet.js","./BuildPreset":"src/BuildPreset.js","./BossRushMode":"src/BossRushMode.js","./StageSystem":"src/StageSystem.js","./DestinyShrine":"src/DestinyShrine.js","./SkillSystem":"src/SkillSystem.js","./MathLUT":"src/MathLUT.js","./TalentTree":"src/TalentTree.js","./Evolution":"src/Evolution.js","./scenes/SpeedRunScene":"src/scenes/SpeedRunScene.js"}],
+},{"./Input":"src/Input.js","./FusionGuidance":"src/FusionGuidance.js","./Pantheon":"src/Pantheon.js","./Relic":"src/Relic.js","./Player":"src/Player.js","./Enemy":"src/Enemy.js","./Weapons":"src/Weapons.js","./Gem":"src/Gem.js","./Boss":"src/Boss.js","./Pickup":"src/Pickup.js","./EventSystem":"src/EventSystem.js","./ParticleSystem":"src/ParticleSystem.js","./MapManager":"src/MapManager.js","./Renderer":"src/Renderer.js","./SFX":"src/SFX.js","./RunPresentation":"src/RunPresentation.js","./CurseSystem":"src/CurseSystem.js","./SynergySystem":"src/SynergySystem.js","./EventEnhancer":"src/EventEnhancer.js","./AchievementSystem":"src/AchievementSystem.js","./UpgradeSystem":"src/UpgradeSystem.js","./platform":"src/platform.js","./MetaSystem":"src/MetaSystem.js","./Character":"src/Character.js","./DailyChallenge":"src/DailyChallenge.js","./UIRenderer":"src/UIRenderer.js","./WeaponCombos":"src/WeaponCombos.js","./HUD":"src/HUD.js","./ComboSystem":"src/ComboSystem.js","./SpawnSystem":"src/SpawnSystem.js","./CollisionSystem":"src/CollisionSystem.js","./ChestSystem":"src/ChestSystem.js","./KillSystem":"src/KillSystem.js","./RenderSystem":"src/RenderSystem.js","./SpriteCache":"src/SpriteCache.js","./ObjectPool":"src/ObjectPool.js","./Bullet":"src/Bullet.js","./BuildPreset":"src/BuildPreset.js","./BossRushMode":"src/BossRushMode.js","./StageSystem":"src/StageSystem.js","./DestinyShrine":"src/DestinyShrine.js","./SkillSystem":"src/SkillSystem.js","./MathLUT":"src/MathLUT.js","./TalentTree":"src/TalentTree.js","./Evolution":"src/Evolution.js","./scenes/SpeedRunScene":"src/scenes/SpeedRunScene.js"}],
 "src/Gem.js":[function(require,module,exports){
 const { drawGem } = require('./Renderer');
 const { sfxGem, sfxGemChain } = require('./SFX');
@@ -12290,6 +12319,7 @@ const SFX = require('./SFX');
 const Gem = require('./Gem');
 const { vibrate } = require('./platform');
 const { MONSTERS: MONSTER_PALETTES } = require('./FacetedArt');
+const RunPresentation = require('./RunPresentation');
 
 function installKillSystem(Game) {
 
@@ -12513,6 +12543,7 @@ function installKillSystem(Game) {
 				const bt = this._bountyTarget;
 				this._bountyTarget = null;
 				this._bountyTimer = 45;
+				RunPresentation.onBountyEscaped(this, bt);
 				this.spawnDamageNumber(bt.x, bt.y - 30, '\u8D4F\u91D1\u9003\u8DF1!', '#ff4444', false);
 				if (bt.active) bt.die();
 			}
@@ -12551,26 +12582,31 @@ function installKillSystem(Game) {
 
 		// 随机奖励
 		const roll = Math.random();
+		let summary = '赏金兑现';
 		if (roll < 0.25) {
 			// 宝箱
 			this.spawnPickup(enemy.x, enemy.y, 'chest');
-			this.spawnDamageNumber(enemy.x, enemy.y - 40, '\u8D4F\u91D1: \u5B9D\u7BB1!', '#ffcc00', false);
+			summary = '赏金兑现 · 宝箱已掉落';
+			this.spawnDamageNumber(enemy.x, enemy.y - 40, summary, '#ffcc00', false);
 		} else if (roll < 0.5) {
 			// 回血 50%
 			const heal = this.player.heal(Math.floor(this.player.maxHp * 0.5));
-
-			this.spawnDamageNumber(enemy.x, enemy.y - 40, '\u8D4F\u91D1: +' + heal + ' HP', '#44ff88', false);
+			summary = '赏金兑现 · 恢复 ' + Math.round(heal) + ' 生命';
+			this.spawnDamageNumber(enemy.x, enemy.y - 40, summary, '#44ff88', false);
 		} else if (roll < 0.75) {
 			// 金币
 			const gold = 80 + Math.floor(Math.random() * 120);
 			if (this.meta) this.meta.addChips(gold);
-			this.spawnDamageNumber(enemy.x, enemy.y - 40, '\u8D4F\u91D1: +' + gold + ' \u82AF\u7247', '#ffcc00', false);
+			summary = '赏金兑现 · 获得 ' + gold + ' 余烬';
+			this.spawnDamageNumber(enemy.x, enemy.y - 40, summary, '#ffcc00', false);
 		} else {
 			// XP 大量经验
 			const xp = Math.floor(this.player.maxXp * 0.8);
 			this.player.gainXp(xp);
-			this.spawnDamageNumber(enemy.x, enemy.y - 40, '\u8D4F\u91D1: +' + xp + ' XP', '#00ffcc', false);
+			summary = '赏金兑现 · +' + xp + ' 经验';
+			this.spawnDamageNumber(enemy.x, enemy.y - 40, summary, '#00ffcc', false);
 		}
+		RunPresentation.onBountyClaimed(this, enemy, summary);
 
 		if (this.particles) {
 			this.particles.emit(enemy.x, enemy.y, { count: 15, speed: 120, life: 0.5, color: '#ffcc00', size: 4 });
@@ -12583,7 +12619,7 @@ function installKillSystem(Game) {
 
 module.exports = installKillSystem;
 
-},{"./SFX":"src/SFX.js","./Gem":"src/Gem.js","./platform":"src/platform.js","./FacetedArt":"src/FacetedArt.js","./scenes/SpeedRunScene":"src/scenes/SpeedRunScene.js","./Relic":"src/Relic.js"}],
+},{"./SFX":"src/SFX.js","./Gem":"src/Gem.js","./platform":"src/platform.js","./FacetedArt":"src/FacetedArt.js","./RunPresentation":"src/RunPresentation.js","./scenes/SpeedRunScene":"src/scenes/SpeedRunScene.js","./Relic":"src/Relic.js"}],
 "src/MapManager.js":[function(require,module,exports){
 const Art=require('./Art');
 const {WorldScenery,PALETTES}=require('./WorldScenery');
@@ -16335,6 +16371,7 @@ module.exports = {
 const { drawDamageNumber } = require('./Renderer');
 const Art = require('./Art');
 const VisualClarity = require('./VisualClarity');
+const RunPresentation = require('./RunPresentation');
 const { drawSentry } = Art;
 const { fastSin, fastCos } = require('./MathLUT');
 const { now: perfNow } = require('./platform');
@@ -16465,6 +16502,7 @@ function installRenderSystem(GameClass) {
 
 
             try { this.particles.draw(ctx, this.qualityLevel >= .5); } catch (_e) { throw new Error('particles.draw: ' + _e.message); }
+            RunPresentation.drawWorldPresentation(ctx, this);
 
             if (this.player.turrets) {
                 for (const t of this.player.turrets) {
@@ -16614,7 +16652,636 @@ function installRenderSystem(GameClass) {
 
 module.exports = installRenderSystem;
 
-},{"./Renderer":"src/Renderer.js","./Art":"src/Art.js","./VisualClarity":"src/VisualClarity.js","./MathLUT":"src/MathLUT.js","./platform":"src/platform.js","./scenes/SpeedRunScene":"src/scenes/SpeedRunScene.js","./SpellVfx":"src/SpellVfx.js"}],
+},{"./Renderer":"src/Renderer.js","./Art":"src/Art.js","./VisualClarity":"src/VisualClarity.js","./RunPresentation":"src/RunPresentation.js","./MathLUT":"src/MathLUT.js","./platform":"src/platform.js","./scenes/SpeedRunScene":"src/scenes/SpeedRunScene.js","./SpellVfx":"src/SpellVfx.js"}],
+"src/RunPresentation.js":[function(require,module,exports){
+// Presentation-only run pacing, 5-chapter marks, Blood Moon -> Dawn arc,
+// special enemy identity arbitration, 10 Boss emblems & shatter-seal, and
+// live micro-objectives. Zero combat RNG, zero entity mutation.
+
+const SFX = require('./SFX');
+const { getClarity } = require('./VisualClarity');
+
+const TAU = Math.PI * 2;
+
+const CHAPTER_THEMES = Object.freeze([
+    { id: 0, name: '灰烬林地', tagline: '长夜初燃', color: '#d4ac68', motif: 'ember' },
+    { id: 1, name: '腐根沼泽', tagline: '腐根潜行', color: '#84a36d', motif: 'root' },
+    { id: 2, name: '霜裂遗迹', tagline: '霜封旧境', color: '#8abfd0', motif: 'frost' },
+    { id: 3, name: '虚渊墓境', tagline: '虚渊将至', color: '#8f78ad', motif: 'void' },
+    { id: 4, name: '黎明圣城', tagline: '黎明在望', color: '#e3bd74', motif: 'dawn' },
+]);
+
+const BOSS_PROFILES = Object.freeze([
+    { emblem: 'core',    tagline: '熔火正在苏醒',       color: '#e08b5c' },
+    { emblem: 'rings',   tagline: '大地深处传来回响',   color: '#9c8db8' },
+    { emblem: 'hydra',   tagline: '群首循火而来',       color: '#d9a462' },
+    { emblem: 'crown',   tagline: '寒霜封住归途',       color: '#8cc7d4' },
+    { emblem: 'roots',   tagline: '腐根之下，万物蠢动', color: '#8da868' },
+    { emblem: 'rift',    tagline: '夜空裂开了一道缝',   color: '#b08ccf' },
+    { emblem: 'shield',  tagline: '旧日军阵再次集结',   color: '#cfa86b' },
+    { emblem: 'eye',     tagline: '深渊正在凝视你',     color: '#7daab5' },
+    { emblem: 'blades',  tagline: '灯火之外，脚步渐近', color: '#a58fb5' },
+    { emblem: 'eclipse', tagline: '长夜仍不肯退去',     color: '#c95c5e' },
+]);
+
+const gameStates = new WeakMap();
+
+function createState() {
+    return {
+        lastTime: 0,
+        chapterIndex: -1,
+        chapterClosing: 0,
+        chapterClosingChimed: false,
+        chapterTransition: null, // { index, age, duration: 1.2 }
+        chapterBaseline: { kills: 0, bossKills: 0, bounties: 0, peakCombo: 0, bloodMoon: false },
+        lastChapterRecap: '',
+        bountyClaimsTotal: 0,
+        bossKillsTotal: 0,
+
+        bloodMoonActive: false,
+        bloodMoonEnded: false,
+        bloodMoonBlend: 0, // 0..1 smooth border transition (450ms)
+        dawnPending: false,
+        dawnAnim: null, // { age, duration: 0.85 }
+        dawnCompleted: false,
+
+        reaperSeenCount: 0,
+        reaperNotice: null, // { text, age, duration }
+
+        bossStates: new WeakMap(), // boss -> { phase, pulseAge, pulsePhase, artIndex, name, radius, x, y }
+        activeBossSet: new Set(),
+        seenBossArt: new Set(),
+        bossDeathFx: [], // max 2: { artIndex, x, y, radius, color, age, duration: 0.65 }
+
+        specialEnemies: new WeakMap(), // enemy -> 'reaper' | 'vanguard' | 'challenge'
+        bountyFx: [], // max 2: { kind: 'claim'|'escape', x, y, text, age, duration }
+        bountyMarked: null,
+        bountyLastSec: -1,
+
+        objectives: [], // readonly snapshot for HUD (max 3 sorted)
+        lastAccentTime: -10,
+        lastAccentPriority: 0,
+        lastBossDamagePanelStart: 0,
+        lastBossDamageRef: null,
+    };
+}
+
+function getPresentation(game) {
+    if (!game) return null;
+    let st = gameStates.get(game);
+    if (!st) {
+        st = createState();
+        gameStates.set(game, st);
+    }
+    return st;
+}
+
+function canPlayAccent(st, now, bossUrgent, priority = 2) {
+    if (bossUrgent) return false;
+    // Higher-priority accents (e.g. A: dawn_break = 4) can override a lower-priority 600ms cooldown
+    if (now - st.lastAccentTime < 0.60 && priority <= (st.lastAccentPriority || 0)) return false;
+    st.lastAccentTime = now;
+    st.lastAccentPriority = priority;
+    return true;
+}
+
+function markSpecialEnemy(game, enemy, role) {
+    if (!game || !enemy || !role) return;
+    getPresentation(game).specialEnemies.set(enemy, role);
+}
+
+function clearSpecialEnemy(game, enemy) {
+    if (!game || !enemy) return;
+    const st = gameStates.get(game);
+    if (st) st.specialEnemies.delete(enemy);
+}
+
+function getEnemyIdentity(game, enemy) {
+    if (!enemy) return null;
+    if (enemy._isBounty) return 'bounty';
+    const st = game ? gameStates.get(game) : null;
+    const tracked = st ? st.specialEnemies.get(enemy) : null;
+    if (tracked === 'reaper') return 'reaper';
+    if (tracked === 'vanguard') return 'vanguard';
+    if (tracked === 'challenge') return 'challenge';
+    if (enemy.isElite) return 'elite';
+    return null;
+}
+
+function onBountyClaimed(game, enemy, summaryText) {
+    if (!game) return;
+    const st = getPresentation(game);
+    st.bountyClaimsTotal++;
+    st.bountyMarked = null;
+    const now = game.time || 0;
+    const urgent = getClarity(game).bossUrgencyActive;
+    if (canPlayAccent(st, now, urgent, 2) && SFX.sfxBountyClaim) SFX.sfxBountyClaim();
+    if (st.bountyFx.length >= 2) st.bountyFx.shift();
+    st.bountyFx.push({
+        kind: 'claim',
+        x: enemy ? enemy.x : (game.player?.x || 0),
+        y: enemy ? enemy.y : (game.player?.y || 0),
+        text: summaryText || '赏金兑现',
+        age: 0,
+        duration: 0.9,
+    });
+}
+
+function onBountyEscaped(game, enemy) {
+    if (!game) return;
+    const st = getPresentation(game);
+    st.bountyMarked = null;
+    if (st.bountyFx.length >= 2) st.bountyFx.shift();
+    st.bountyFx.push({
+        kind: 'escape',
+        x: enemy ? enemy.x : (game.player?.x || 0),
+        y: enemy ? enemy.y : (game.player?.y || 0),
+        text: '',
+        age: 0,
+        duration: 0.25,
+    });
+}
+
+function buildChapterRecap(st, game, prevIndex) {
+    const theme = CHAPTER_THEMES[prevIndex];
+    if (!theme) return '';
+    const base = st.chapterBaseline;
+    const parts = [`${theme.name}已穿越`];
+    const dBoss = st.bossKillsTotal - base.bossKills;
+    const dBounty = st.bountyClaimsTotal - base.bounties;
+    const peak = Math.max(game.highestCombo || 0, base.peakCombo);
+    if (base.bloodMoon || st.bloodMoonEnded) parts.push('熬过血月');
+    if (dBoss > 0) parts.push(`击退 ${dBoss} 名首领`);
+    if (dBounty > 0) parts.push(`兑现 ${dBounty} 次赏金`);
+    if (parts.length < 3 && peak >= 30) parts.push(`最高 ${peak} 连斩`);
+    return parts.slice(0, 3).join(' · ');
+}
+
+function snapshotBaseline(st, game) {
+    st.chapterBaseline = {
+        kills: game.player?.kills || 0,
+        bossKills: st.bossKillsTotal,
+        bounties: st.bountyClaimsTotal,
+        peakCombo: game.highestCombo || 0,
+        bloodMoon: st.bloodMoonActive,
+    };
+}
+
+function updatePresentation(game, dt) {
+    if (!game) return null;
+    const st = getPresentation(game);
+    const now = game.time || 0;
+    const step = Math.max(0, Math.min(0.1, dt || 0));
+
+    // Detect fresh run reset
+    if (now < st.lastTime - 0.5) {
+        const fresh = createState();
+        gameStates.set(game, fresh);
+        return updatePresentation(game, 0);
+    }
+    st.lastTime = now;
+
+    const clarity = getClarity(game);
+    const bossUrgent = !!clarity.bossUrgencyActive;
+    const isNormalFiveChapter = !game.bossRushMode && !game.isSpeedRunMode && !game.endlessMode && !!game.stageSystem;
+
+    // 1. Chapter transition & last-20s closing state
+    if (isNormalFiveChapter) {
+        const ss = game.stageSystem;
+        const idx = ss.currentStage || 0;
+        if (st.chapterIndex === -1) {
+            st.chapterIndex = idx;
+            snapshotBaseline(st, game);
+        } else if (idx !== st.chapterIndex) {
+            const prevIdx = st.chapterIndex;
+            st.lastChapterRecap = buildChapterRecap(st, game, prevIdx);
+            st.chapterIndex = idx;
+            st.chapterClosing = 0;
+            st.chapterClosingChimed = false;
+            st.chapterTransition = { index: idx, age: 0, duration: 1.2 };
+            snapshotBaseline(st, game);
+            if (idx === 4) {
+                if (st.bloodMoonActive) {
+                    st.dawnPending = true;
+                } else if (!st.dawnCompleted) {
+                    st.dawnAnim = { age: 0, duration: 0.85 };
+                    st.dawnCompleted = true;
+                    if (canPlayAccent(st, now, bossUrgent, 4) && SFX.sfxDawnBreak) SFX.sfxDawnBreak();
+                }
+            } else if (canPlayAccent(st, now, bossUrgent, 2) && SFX.sfxChapterClear) {
+                SFX.sfxChapterClear();
+            }
+        }
+        const cfg = ss.getCurrentStage ? ss.getCurrentStage() : null;
+        if (cfg && cfg.duration > 0) {
+            const remaining = Math.max(0, cfg.duration - (ss.stageTime || 0));
+            st.chapterClosing = remaining <= 20 ? Math.max(0, Math.min(1, 1 - remaining / 20)) : 0;
+            if (remaining <= 20 && remaining > 0 && !st.chapterClosingChimed) {
+                st.chapterClosingChimed = true;
+            }
+        } else {
+            st.chapterClosing = 0;
+        }
+    } else {
+        st.chapterClosing = 0;
+    }
+
+    if (st.chapterTransition) {
+        st.chapterTransition.age += step;
+        if (st.chapterTransition.age >= st.chapterTransition.duration) st.chapterTransition = null;
+    }
+
+    // 2. Blood Moon -> Dawn arc (driven strictly by real EventEnhancer state)
+    const activeEv = game.eventEnhancer?.activeEvents || [];
+    const hasBloodMoon = activeEv.some(e => e.type === 'bloodMoon' && (e.timer === undefined || e.timer > 0));
+    if (hasBloodMoon && !st.bloodMoonActive) {
+        st.bloodMoonActive = true;
+        st.chapterBaseline.bloodMoon = true;
+        if (canPlayAccent(st, now, bossUrgent, 3) && SFX.sfxBloodMoon) SFX.sfxBloodMoon();
+    } else if (!hasBloodMoon && st.bloodMoonActive) {
+        st.bloodMoonActive = false;
+        st.bloodMoonEnded = true;
+        if ((st.dawnPending || st.chapterIndex === 4) && !st.dawnCompleted) {
+            st.dawnPending = false;
+            st.dawnAnim = { age: 0, duration: 0.85 };
+            st.dawnCompleted = true;
+            if (canPlayAccent(st, now, bossUrgent, 4) && SFX.sfxDawnBreak) SFX.sfxDawnBreak();
+        }
+    }
+    const targetBm = st.bloodMoonActive ? 1 : 0;
+    const bmRate = step > 0 ? Math.min(1, step / 0.45) : 1;
+    st.bloodMoonBlend += (targetBm - st.bloodMoonBlend) * bmRate;
+
+    if (st.dawnAnim) {
+        st.dawnAnim.age += step;
+        if (st.dawnAnim.age >= st.dawnAnim.duration) st.dawnAnim = null;
+    }
+
+    // 3. First Reaper arrival & Bounty appearance clasp
+    const rc = game.eventEnhancer?.reaperCount || 0;
+    if (rc > st.reaperSeenCount) {
+        const first = st.reaperSeenCount === 0;
+        st.reaperSeenCount = rc;
+        // Tag newly spawned reaper enemy in WeakMap
+        if (game.enemies) {
+            for (let i = game.enemies.length - 1; i >= 0; i--) {
+                const e = game.enemies[i];
+                if (e && e.active && e.isReaper && !st.specialEnemies.has(e)) {
+                    st.specialEnemies.set(e, 'reaper');
+                    break;
+                }
+            }
+        }
+        if (first) {
+            st.reaperNotice = { text: '索魂者已循火而来', age: 0, duration: 2.6 };
+            if (canPlayAccent(st, now, bossUrgent, 1) && SFX.sfxReaperArrive) SFX.sfxReaperArrive();
+        }
+    }
+    if (st.reaperNotice) {
+        st.reaperNotice.age += step;
+        if (st.reaperNotice.age >= st.reaperNotice.duration) st.reaperNotice = null;
+    }
+
+    if (game._bountyTarget && game._bountyTarget.active && st.bountyMarked !== game._bountyTarget) {
+        st.bountyMarked = game._bountyTarget;
+        if (canPlayAccent(st, now, bossUrgent, 1) && SFX.sfxBountyMark) SFX.sfxBountyMark();
+    } else if (!game._bountyTarget) {
+        st.bountyMarked = null;
+    }
+
+    // Advance bounty claim/escape bursts
+    let bfAlive = 0;
+    for (let i = 0; i < st.bountyFx.length; i++) {
+        const fx = st.bountyFx[i];
+        fx.age += step;
+        if (fx.age < fx.duration) st.bountyFx[bfAlive++] = fx;
+    }
+    st.bountyFx.length = bfAlive;
+
+    // 4. Boss phase transitions & death shatter-seal capture (before compaction)
+    const currentBosses = game.bosses || [];
+    const seenThisFrame = new Set();
+    for (let i = 0; i < currentBosses.length; i++) {
+        const b = currentBosses[i];
+        if (!b) continue;
+        let rec = st.bossStates.get(b);
+        if (!rec) {
+            rec = {
+                phase: b.phase || 1,
+                pulseAge: -1,
+                pulsePhase: 1,
+                artIndex: b.artIndex || 0,
+                name: b.name || '',
+                radius: b.radius || 36,
+                x: b.x || 0,
+                y: b.y || 0,
+                deadCaptured: false,
+            };
+            st.bossStates.set(b, rec);
+            st.activeBossSet.add(b);
+        }
+        if (b.active && b.hp > 0) {
+            seenThisFrame.add(b);
+            rec.x = b.x; rec.y = b.y; rec.radius = b.radius || 36;
+            const pNow = b.phase || 1;
+            if (pNow > rec.phase) {
+                // Direct 1 -> 3 jump only plays final reached phase
+                rec.phase = pNow;
+                rec.pulseAge = 0;
+                rec.pulsePhase = pNow;
+            }
+            if (rec.pulseAge >= 0) {
+                rec.pulseAge += step;
+                if (rec.pulseAge >= (rec.pulsePhase >= 3 ? 0.26 : 0.18)) rec.pulseAge = -1;
+            }
+        } else if (!rec.deadCaptured) {
+            rec.deadCaptured = true;
+            rec.pulseAge = -1; // Cancel phase fx on same-frame death
+            st.bossKillsTotal++;
+            const prof = BOSS_PROFILES[Math.max(0, Math.min(BOSS_PROFILES.length - 1, rec.artIndex))];
+            if (st.bossDeathFx.length >= 2) st.bossDeathFx.shift();
+            st.bossDeathFx.push({
+                artIndex: rec.artIndex,
+                x: rec.x,
+                y: rec.y,
+                radius: rec.radius,
+                color: prof.color,
+                age: 0,
+                duration: 0.65,
+            });
+            if (!bossUrgent && canPlayAccent(st, now, false, 3) && SFX.sfxBossShatter) SFX.sfxBossShatter();
+        }
+    }
+    // Also detect any previously tracked boss removed from array
+    for (const prevBoss of st.activeBossSet) {
+        if (!seenThisFrame.has(prevBoss)) {
+            const rec = st.bossStates.get(prevBoss);
+            if (rec && !rec.deadCaptured && (!prevBoss.active || prevBoss.hp <= 0)) {
+                rec.deadCaptured = true;
+                st.bossKillsTotal++;
+                const prof = BOSS_PROFILES[Math.max(0, Math.min(BOSS_PROFILES.length - 1, rec.artIndex))];
+                if (st.bossDeathFx.length >= 2) st.bossDeathFx.shift();
+                st.bossDeathFx.push({
+                    artIndex: rec.artIndex,
+                    x: rec.x,
+                    y: rec.y,
+                    radius: rec.radius,
+                    color: prof.color,
+                    age: 0,
+                    duration: 0.65,
+                });
+            }
+            st.activeBossSet.delete(prevBoss);
+        }
+    }
+
+    let bdAlive = 0;
+    for (let i = 0; i < st.bossDeathFx.length; i++) {
+        const fx = st.bossDeathFx[i];
+        fx.age += step;
+        if (fx.age < fx.duration) st.bossDeathFx[bdAlive++] = fx;
+    }
+    st.bossDeathFx.length = bdAlive;
+
+    // Track Boss damage panel appearance for 350ms bar reveal
+    if (game._bossDamageDisplay && game._bossDamageDisplay !== st.lastBossDamageRef) {
+        st.lastBossDamageRef = game._bossDamageDisplay;
+        st.lastBossDamagePanelStart = now;
+    } else if (!game._bossDamageDisplay) {
+        st.lastBossDamageRef = null;
+    }
+
+    // 5. Build dynamic micro-objectives snapshot (sorted by urgency)
+    const objs = [];
+    const es = game.eventSystem;
+    if (es) {
+        if (es._nestChallenge && es._nestChallenge.timer > 0) {
+            const n = es._nestChallenge;
+            const ratio = Math.min(1, (n.kills || 0) / Math.max(1, n.killsRequired || 20));
+            objs.push({
+                id: 'nest',
+                priority: 2,
+                text: `群兽巢穴 ${n.kills || 0}/${n.killsRequired || 20} · ${Math.ceil(n.timer)}秒`,
+                ratio,
+                urgent: ratio >= 0.8 || n.timer <= 4,
+            });
+        }
+        if (es._survivalTest && es._survivalTest.timer > 0 && !es._survivalTest.failed) {
+            const s = es._survivalTest;
+            objs.push({
+                id: 'survival',
+                priority: 1,
+                text: `不沾尘誓 · 保持无伤 ${Math.ceil(s.timer)}秒`,
+                ratio: Math.max(0, Math.min(1, 1 - s.timer / 15)),
+                urgent: s.timer <= 3,
+            });
+        }
+        if (es.activeZone && es.activeZone.timer > 0) {
+            const z = es.activeZone;
+            const req = z.stayRequired || 3;
+            const stay = Math.min(req, z.stayTimer || 0);
+            objs.push({
+                id: 'zone',
+                priority: 2,
+                text: `驻留藏烬 ${stay.toFixed(1)}/${req}秒 · 剩 ${Math.ceil(z.timer)}秒`,
+                ratio: stay / req,
+                urgent: stay >= req * 0.65 || z.timer <= 4,
+            });
+        }
+    }
+    if (game._bountyTarget && game._bountyTarget.active && game._bountyTimeLeft > 0) {
+        objs.push({
+            id: 'bounty',
+            priority: 3,
+            text: `追猎赏金 · ${Math.ceil(game._bountyTimeLeft)}秒`,
+            ratio: Math.max(0, Math.min(1, game._bountyTimeLeft / 15)),
+            urgent: game._bountyTimeLeft <= 3,
+        });
+    }
+    if (game.timeRift && game.timeRift.timer > 0) {
+        objs.push({
+            id: 'rift',
+            priority: 4,
+            text: `急潮之隙 · ${Math.ceil(game.timeRift.timer)}秒`,
+            ratio: Math.max(0, Math.min(1, game.timeRift.timer / 15)),
+            urgent: false,
+        });
+    }
+    objs.sort((a, b) => a.priority - b.priority);
+    st.objectives = objs.slice(0, 2);
+
+    return st;
+}
+
+function getBossPhasePulse(game, boss) {
+    const st = game ? gameStates.get(game) : null;
+    const rec = st ? st.bossStates.get(boss) : null;
+    if (!rec || rec.pulseAge < 0) return null;
+    const maxDur = rec.pulsePhase >= 3 ? 0.26 : 0.18;
+    return { phase: rec.pulsePhase, ratio: Math.max(0, 1 - rec.pulseAge / maxDur) };
+}
+
+function getBossProfile(artIndex) {
+    return BOSS_PROFILES[Math.max(0, Math.min(BOSS_PROFILES.length - 1, artIndex || 0))];
+}
+
+function drawBossEmblem(c, artIndex, cx, cy, size, overrideColor = null, fracture = 0) {
+    const prof = getBossProfile(artIndex);
+    const col = overrideColor || prof.color;
+    const r = size * 0.45;
+    c.save();
+    c.translate(cx, cy);
+    c.strokeStyle = col;
+    c.fillStyle = col;
+    c.lineWidth = Math.max(1.5, size * 0.065);
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+
+    const split = fracture > 0 ? fracture * r * 0.45 : 0;
+    const drawHalf = (side) => {
+        c.save();
+        if (split > 0) c.translate(side * split, side * split * 0.35);
+        const k = prof.emblem;
+        if (k === 'core') {
+            c.beginPath(); c.arc(0, 0, r * 0.85, side < 0 ? Math.PI * 0.5 : -Math.PI * 0.5, side < 0 ? Math.PI * 1.5 : Math.PI * 0.5); c.stroke();
+            c.beginPath(); c.moveTo(side * r * 0.15, -r * 0.55); c.lineTo(side * r * 0.55, 0); c.lineTo(side * r * 0.15, r * 0.55); c.stroke();
+        } else if (k === 'rings') {
+            for (const m of [0.45, 0.72, 0.96]) {
+                c.beginPath(); c.arc(0, 0, r * m, side < 0 ? 1.8 : -1.3, side < 0 ? 4.4 : 1.3); c.stroke();
+            }
+        } else if (k === 'hydra') {
+            for (let i = -1; i <= 1; i++) {
+                if ((side < 0 && i > 0) || (side > 0 && i < 0)) continue;
+                const a = -Math.PI / 2 + i * 0.58;
+                c.beginPath(); c.moveTo(0, r * 0.65); c.lineTo(Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9); c.stroke();
+                c.beginPath(); c.arc(Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9, r * 0.14, 0, TAU); c.fill();
+            }
+        } else if (k === 'crown') {
+            c.beginPath();
+            c.moveTo(0, -r * 0.95); c.lineTo(side * r * 0.48, -r * 0.25); c.lineTo(side * r * 0.88, -r * 0.55);
+            c.lineTo(side * r * 0.72, r * 0.6); c.lineTo(0, r * 0.6); c.stroke();
+        } else if (k === 'roots') {
+            c.beginPath(); c.moveTo(0, -r * 0.75); c.lineTo(side * r * 0.25, 0); c.lineTo(side * r * 0.85, r * 0.75); c.stroke();
+            c.beginPath(); c.moveTo(side * r * 0.25, 0); c.lineTo(side * r * 0.85, -r * 0.15); c.stroke();
+        } else if (k === 'rift') {
+            c.beginPath(); c.moveTo(0, -r); c.lineTo(side * r * 0.35, -r * 0.2); c.lineTo(side * r * 0.95, 0);
+            c.lineTo(side * r * 0.35, r * 0.2); c.lineTo(0, r); c.stroke();
+        } else if (k === 'shield') {
+            c.beginPath(); c.moveTo(0, -r * 0.88); c.lineTo(side * r * 0.78, -r * 0.55); c.lineTo(side * r * 0.65, r * 0.32); c.lineTo(0, r * 0.9); c.stroke();
+        } else if (k === 'eye') {
+            c.beginPath(); c.moveTo(0, -r * 0.55); c.quadraticCurveTo(side * r * 0.95, 0, 0, r * 0.55); c.stroke();
+            if (side > 0) { c.beginPath(); c.arc(0, 0, r * 0.22, 0, TAU); c.fill(); }
+        } else if (k === 'blades') {
+            c.beginPath(); c.moveTo(side * r * 0.85, -r * 0.85); c.lineTo(-side * r * 0.2, r * 0.1); c.lineTo(side * r * 0.45, r * 0.85); c.stroke();
+        } else {
+            // eclipse
+            c.beginPath(); c.arc(0, 0, r * 0.85, side < 0 ? Math.PI * 0.5 : -Math.PI * 0.5, side < 0 ? Math.PI * 1.5 : Math.PI * 0.5); c.stroke();
+            if (side > 0) { c.beginPath(); c.arc(r * 0.22, 0, r * 0.52, -1.1, 1.1); c.stroke(); }
+        }
+        c.restore();
+    };
+    drawHalf(-1);
+    drawHalf(1);
+    c.restore();
+}
+
+function drawWorldPresentation(c, game) {
+    const st = game ? gameStates.get(game) : null;
+    if (!st) return;
+
+    // 1. Boss "破印" shatter-seal animation (0-650ms)
+    for (let i = 0; i < st.bossDeathFx.length; i++) {
+        const fx = st.bossDeathFx[i];
+        const u = Math.max(0, Math.min(1, fx.age / fx.duration));
+        c.save();
+        if (u < 0.28) {
+            // 0-180ms: emblem appears and cracks along two tangents
+            const crack = Math.max(0, (u - 0.12) / 0.16);
+            c.globalAlpha = Math.min(1, u / 0.08) * 0.95;
+            drawBossEmblem(c, fx.artIndex, fx.x, fx.y - fx.radius * 0.5, Math.max(46, fx.radius * 1.6), '#f4dfa0', crack);
+            if (crack > 0) {
+                c.strokeStyle = '#fff0bd';
+                c.lineWidth = 2;
+                c.beginPath();
+                c.moveTo(fx.x - fx.radius * 0.9 * crack, fx.y - fx.radius * 0.9 * crack);
+                c.lineTo(fx.x + fx.radius * 0.9 * crack, fx.y + fx.radius * 0.2 * crack);
+                c.stroke();
+            }
+        } else {
+            // 180-650ms: 6 deterministic faceted shards scatter and dim
+            const su = (u - 0.28) / 0.72;
+            const alpha = (1 - su) * 0.9;
+            c.globalAlpha = alpha;
+            for (let k = 0; k < 6; k++) {
+                const a = k * (TAU / 6) + fx.artIndex * 0.41;
+                const dist = (14 + su * (fx.radius * 1.55 + (k % 2) * 18));
+                const sx = fx.x + Math.cos(a) * dist;
+                const sy = fx.y - fx.radius * 0.35 + Math.sin(a) * dist;
+                const sz = (1 - su * 0.6) * (6 + (k % 3) * 2);
+                c.fillStyle = k % 2 === 0 ? fx.color : '#e7bd70';
+                c.beginPath();
+                c.moveTo(sx, sy - sz);
+                c.lineTo(sx + sz * 0.75, sy);
+                c.lineTo(sx, sy + sz);
+                c.lineTo(sx - sz * 0.75, sy);
+                c.closePath();
+                c.fill();
+            }
+        }
+        c.restore();
+    }
+
+    // 2. Bounty claim/escape geometric seal burst
+    for (let i = 0; i < st.bountyFx.length; i++) {
+        const fx = st.bountyFx[i];
+        const u = Math.max(0, Math.min(1, fx.age / fx.duration));
+        c.save();
+        if (fx.kind === 'claim') {
+            const close = Math.min(1, u / 0.22);
+            const fade = u > 0.7 ? (1 - u) / 0.3 : 1;
+            const r = 20 * (1.25 - 0.45 * close);
+            c.globalAlpha = fade * 0.9;
+            c.strokeStyle = '#f0c97f';
+            c.lineWidth = 2.2;
+            c.beginPath();
+            c.moveTo(fx.x, fx.y - r); c.lineTo(fx.x + r * 0.72, fx.y);
+            c.lineTo(fx.x, fx.y + r); c.lineTo(fx.x - r * 0.72, fx.y);
+            c.closePath();
+            c.stroke();
+        } else {
+            const spread = u * 18;
+            c.globalAlpha = (1 - u) * 0.65;
+            c.strokeStyle = '#8c9a92';
+            c.lineWidth = 1.6;
+            for (const s of [-1, 1]) {
+                c.beginPath();
+                c.moveTo(fx.x + s * spread, fx.y - 10);
+                c.lineTo(fx.x + s * (spread + 8), fx.y);
+                c.lineTo(fx.x + s * spread, fx.y + 10);
+                c.stroke();
+            }
+        }
+        c.restore();
+    }
+}
+
+module.exports = {
+    CHAPTER_THEMES,
+    BOSS_PROFILES,
+    getPresentation,
+    updatePresentation,
+    markSpecialEnemy,
+    clearSpecialEnemy,
+    getEnemyIdentity,
+    onBountyClaimed,
+    onBountyEscaped,
+    getBossPhasePulse,
+    getBossProfile,
+    drawBossEmblem,
+    drawWorldPresentation,
+};
+
+},{"./SFX":"src/SFX.js","./VisualClarity":"src/VisualClarity.js"}],
 "src/SceneManager.js":[function(require,module,exports){
 // ─── 场景管理器 ──────────────────────────
 // 管理游戏的各个 UI 场景（标题、选角色、选诅咒、游戏中、升级、结算等）
@@ -21073,8 +21740,9 @@ const PROCEDURAL_SFX = {
         });
     },
 
-    // Boss出现 - 深沉警告
-    boss: (ctx, vol) => {
+    // Boss出现 - 深沉警告（接入生存总线）
+    boss: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sawtooth';
@@ -21085,9 +21753,119 @@ const PROCEDURAL_SFX = {
         gain.gain.setValueAtTime(vol * 0.3, ctx.currentTime + 0.5);
         gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(out);
         osc.start(ctx.currentTime);
         osc.stop(ctx.currentTime + 0.6);
+    },
+
+    // 章节完成 - 两音上行铜弦（与 Boss 低频警告区分）
+    chapter_clear: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        [392, 523.25].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.09);
+            g.gain.setValueAtTime(0.001, now + i * 0.09);
+            g.gain.linearRampToValueAtTime(vol * 0.22, now + i * 0.09 + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.28);
+            osc.connect(g); g.connect(out);
+            osc.start(now + i * 0.09); osc.stop(now + i * 0.09 + 0.3);
+        });
+    },
+
+    // 血月降临 - 380ms 暗红低沉下坠
+    blood_moon: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(128, now);
+        osc.frequency.exponentialRampToValueAtTime(52, now + 0.36);
+        g.gain.setValueAtTime(vol * 0.26, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        osc.connect(g); g.connect(out);
+        osc.start(now); osc.stop(now + 0.39);
+    },
+
+    // 破晓降临 - 温暖上行铜钟余音
+    dawn_break: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        [440, 554.37, 659.25].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.11);
+            g.gain.setValueAtTime(0.001, now + i * 0.11);
+            g.gain.linearRampToValueAtTime(vol * 0.22, now + i * 0.11 + 0.025);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.42);
+            osc.connect(g); g.connect(out);
+            osc.start(now + i * 0.11); osc.stop(now + i * 0.11 + 0.45);
+        });
+    },
+
+    // 赏金标记 - 短促铜扣声
+    bounty_mark: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(740, now);
+        osc.frequency.exponentialRampToValueAtTime(988, now + 0.07);
+        g.gain.setValueAtTime(vol * 0.18, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.connect(g); g.connect(out);
+        osc.start(now); osc.stop(now + 0.12);
+    },
+
+    // 赏金兑现 - 清脆落印音
+    bounty_claim: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        [659.25, 987.77].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + i * 0.055);
+            g.gain.setValueAtTime(vol * 0.22, now + i * 0.055);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.16);
+            osc.connect(g); g.connect(out);
+            osc.start(now + i * 0.055); osc.stop(now + i * 0.055 + 0.17);
+        });
+    },
+
+    // 索魂者初现 - 280ms 灰暗低音
+    reaper_arrive: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(148, now);
+        osc.frequency.exponentialRampToValueAtTime(78, now + 0.26);
+        g.gain.setValueAtTime(vol * 0.24, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.connect(g); g.connect(out);
+        osc.start(now); osc.stop(now + 0.29);
+    },
+
+    // Boss 破印 - 低沉碎裂共鸣
+    boss_shatter: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(280, now);
+        osc.frequency.exponentialRampToValueAtTime(72, now + 0.24);
+        g.gain.setValueAtTime(vol * 0.28, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.connect(g); g.connect(out);
+        osc.start(now); osc.stop(now + 0.27);
     },
 
     // 事件触发 - 铃声
@@ -21305,8 +22083,9 @@ const PROCEDURAL_SFX = {
         osc.stop(ctx.currentTime + 0.12);
     },
 
-    // Boss 转段阶段
-    boss_phase: (ctx, vol) => {
+    // Boss 转段阶段（接入生存总线）
+    boss_phase: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sawtooth';
@@ -21316,7 +22095,7 @@ const PROCEDURAL_SFX = {
         gain.gain.setValueAtTime(vol * 0.4, ctx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(out);
         osc.start(ctx.currentTime);
         osc.stop(ctx.currentTime + 0.5);
     },
@@ -21522,6 +22301,13 @@ function sfxCrit() { _play('crit'); }
 function sfxDodge(isTrueDodge = true) { _play('dodge', 1, isTrueDodge); }
 function sfxMultiKill(tier = 1) { _play('multi_kill', 1, tier); }
 function sfxBossWarning() { _play('boss_warning'); }
+function sfxChapterClear() { _play('chapter_clear'); }
+function sfxBloodMoon() { _play('blood_moon'); }
+function sfxDawnBreak() { _play('dawn_break'); }
+function sfxBountyMark() { _play('bounty_mark'); }
+function sfxBountyClaim() { _play('bounty_claim'); }
+function sfxReaperArrive() { _play('reaper_arrive'); }
+function sfxBossShatter() { _play('boss_shatter'); }
 function sfxKill() { _play('kill'); }
 function sfxGem() { _play('gem'); }
 function sfxLevelUp() { _play('levelup'); }
@@ -21620,6 +22406,13 @@ module.exports = {
     sfxDodge,
     sfxMultiKill,
     sfxBossWarning,
+    sfxChapterClear,
+    sfxBloodMoon,
+    sfxDawnBreak,
+    sfxBountyMark,
+    sfxBountyClaim,
+    sfxReaperArrive,
+    sfxBossShatter,
     sfxKill,
     sfxGem,
     sfxLevelUp,

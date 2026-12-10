@@ -3,6 +3,7 @@
 const { drawDamageNumber } = require('./Renderer');
 const Art = require('./Art');
 const VisualClarity = require('./VisualClarity');
+const RunPresentation = require('./RunPresentation');
 const { drawSentry } = Art;
 const { fastSin, fastCos } = require('./MathLUT');
 const { now: perfNow } = require('./platform');
@@ -133,6 +134,7 @@ function installRenderSystem(GameClass) {
 
 
             try { this.particles.draw(ctx, this.qualityLevel >= .5); } catch (_e) { throw new Error('particles.draw: ' + _e.message); }
+            RunPresentation.drawWorldPresentation(ctx, this);
 
             if (this.player.turrets) {
                 for (const t of this.player.turrets) {

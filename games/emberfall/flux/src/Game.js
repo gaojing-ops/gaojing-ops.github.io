@@ -17,6 +17,7 @@ const MapManager = require('./MapManager');
 
 const { drawDamageNumber } = require('./Renderer');
 const SFX = require('./SFX');
+const RunPresentation = require('./RunPresentation');
 const { applyCurses } = require('./CurseSystem');
 const { SynergySystem } = require('./SynergySystem');
 const { EventEnhancer } = require('./EventEnhancer');
@@ -92,7 +93,7 @@ class Game {
 		// 敌人对象池：250预分配，游戏循环内严禁 new Enemy()
 		this.enemyPool = new ObjectPool(
 			() => new Enemy(this, 0, 0, 'Bat'),
-			(e) => { e.active = false; e.knockbackVx = 0; e.knockbackVy = 0; },
+			(e) => { e.active = false; e.knockbackVx = 0; e.knockbackVy = 0; RunPresentation.clearSpecialEnemy(this, e); },
 			250
 		);
 		// 传送回收计时器（每0.5秒检查远距离敌人）
@@ -1061,6 +1062,8 @@ class Game {
 				if (SFX.sfxBossWarning) SFX.sfxBossWarning();
 			}
 		}
+		// 局内演出状态推进（在 Boss 压缩前捕获阶段变化与击杀破印）
+		RunPresentation.updatePresentation(this, dt);
 
 		// Boss 弹幕
 		for (const eb of this.enemyBullets) {
@@ -2044,6 +2047,7 @@ class Game {
 			if (this.enemies[i].active) {
 				this.enemies[activeCount++] = this.enemies[i];
 			} else {
+				RunPresentation.clearSpecialEnemy(this, this.enemies[i]);
 				this.enemyPool.release(this.enemies[i]);
 			}
 		}

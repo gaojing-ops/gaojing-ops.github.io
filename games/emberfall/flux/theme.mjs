@@ -131,11 +131,17 @@ export function installWebHUD(runtime){
   ctx.restore();
  };
  const wrap=(ctx,value,width)=>{const lines=[];let line='';for(const char of text(value)){if(char==='\n'||ctx.measureText(line+char).width>width){lines.push(line);line=char==='\n'?'':char;}else line+=char;}if(line)lines.push(line);return lines;};
+ const rp=art.runPresentation;
  const statusLines=(ctx,w)=>{
-  const rows=(game.eventEnhancer?.activeEvents||[]).filter(e=>e.type==='bloodMoon').map(e=>`血月临林 · ${Math.ceil(e.timer)} 秒`);
-  const oath=game.pantheon;if(oath?.patron)rows.unshift(`${catalogs.pantheon?.DEITIES[oath.patron]?.name||'诸神'}祈誓 · ${Object.values(oath.ranks).reduce((a,b)=>a+b,0)} 阶神赐 · ${catalogs.pantheon?.divineStage(game.player.level).name||'初火'}`);
-  if(game.eventEnhancer?.reaperCount>0)rows.push(`索魂者已现 · ${game.eventEnhancer.reaperCount}`);
-  const buffs=[['_weaponSurge','焰盛'],['_speedBurst','疾风'],['_xpSurge','悟道'],['_armorBoost','坚壁'],['_drainField','汲魂'],['timeRift','迟暮'],['_densitySurge','黑潮']].filter(([id])=>game[id]?.timer>0);
+  const mobile=combatUILayout(w,game.height).narrow;
+  const pst=rp?.getPresentation(game);
+  const rows=[];
+  const oath=game.pantheon;if(oath?.patron)rows.push(`${catalogs.pantheon?.DEITIES[oath.patron]?.name||'诸神'}祈誓 · ${Object.values(oath.ranks).reduce((a,b)=>a+b,0)} 阶神赐 · ${catalogs.pantheon?.divineStage(game.player.level).name||'初火'}`);
+  for(const e of (game.eventEnhancer?.activeEvents||[]).filter(e=>e.type==='bloodMoon'))rows.push(`☽ 血月临林 · ${Math.ceil(e.timer)} 秒`);
+  if(pst?.reaperNotice)rows.push(pst.reaperNotice.text);
+  const objs=(pst?.objectives||[]).slice(0,mobile?1:2);
+  for(const o of objs)rows.push(o.urgent?`◆ ${o.text}`:o.text);
+  const buffs=[['_weaponSurge','焰盛'],['_speedBurst','疾风'],['_xpSurge','悟道'],['_armorBoost','坚壁'],['_drainField','汲魂'],['_densitySurge','黑潮']].filter(([id])=>game[id]?.timer>0);
   if(buffs.length)rows.push(buffs.map(([id,label])=>`${label} ${Math.ceil(game[id].timer)}秒`).join(' · '));
   ctx.save();ctx.font=`500 12px ${SANS}`;const lines=rows.flatMap(row=>wrap(ctx,row,w<600?combatUILayout(w,game.height).mode.w-24:264));ctx.restore();return lines;
  };
@@ -213,30 +219,94 @@ export function installWebHUD(runtime){
   const {x,y,w,h}=rect;ctx.save();card(ctx,x,y,w,h,false,10);ctx.fillStyle='#e7ece6';
   rrect(ctx,x+14,y+13,4.5,18,2);ctx.fill();rrect(ctx,x+25.5,y+13,4.5,18,2);ctx.fill();ctx.restore();
  };
- const modePlate=(ctx,w,title,detail,ratio)=>{
+ const modePlate=(ctx,w,title,detail,ratio,opts=null)=>{
   const layout=combatUILayout(w,game.height),{x,y,w:bw,h}=layout.mode,short=h<50;
-  if(layout.narrow){ctx.save();card(ctx,x,y,bw,h,false,8);ctx.textAlign='left';ctx.font=`600 11px ${SANS}`;ctx.fillStyle='#e7ece6';ctx.fillText(title,x+10,y+15);ctx.textAlign='right';ctx.fillStyle='#a0ada5';ctx.fillText(detail,x+bw-10,y+15);pillBar(ctx,x+10,y+h-5,bw-20,3,ratio,'#e3b664');ctx.restore();return;}
-  ctx.save();card(ctx,x,y,bw,h,false,12);ctx.textAlign='left';ctx.font=`600 13.5px ${SANS}`;ctx.fillStyle='#e7ece6';ctx.fillText(title,x+14,y+23);
-  ctx.textAlign='right';ctx.font=`600 12.5px ${NUM}`;ctx.fillStyle='#a0ada5';ctx.fillText(detail,x+bw-14,y+(short?23:38));
-  pillBar(ctx,x+14,y+(short?33:45),bw-28,5,ratio,'#e3b664');ctx.restore();
+  const bm=opts?.bloodMoonBlend||0,closing=opts?.closing||0,chapterIdx=opts?.chapterIndex??-1;
+  const barCol=bm>.35?'#b85052':(chapterIdx===4?'#e3bd74':'#e3b664');
+  if(layout.narrow){
+   ctx.save();card(ctx,x,y,bw,h,bm>.35||closing>.4,8);
+   if(bm>.1){ctx.strokeStyle='#8e4143';ctx.globalAlpha=bm*.85;rrect(ctx,x,y,bw,h,8);ctx.stroke();ctx.globalAlpha=1;}
+   ctx.textAlign='left';ctx.font=`600 11px ${SANS}`;ctx.fillStyle='#e7ece6';ctx.fillText(title,x+10,y+15);
+   ctx.textAlign='right';ctx.fillStyle=closing>.7?'#f4dfa0':'#a0ada5';ctx.fillText(detail,x+bw-10,y+15);
+   pillBar(ctx,x+10,y+h-5,bw-20,3,ratio,barCol);ctx.restore();return;
+  }
+  ctx.save();card(ctx,x,y,bw,h,bm>.35||closing>.4,12);
+  if(bm>.1){ctx.strokeStyle='#8e4143';ctx.lineWidth=1.6;ctx.globalAlpha=bm*.9;rrect(ctx,x,y,bw,h,12);ctx.stroke();ctx.globalAlpha=1;}
+  ctx.textAlign='left';ctx.font=`600 13.5px ${SANS}`;ctx.fillStyle='#e7ece6';ctx.fillText(title,x+14,y+23);
+  if(opts?.tagline){ctx.font=`500 11px ${SANS}`;ctx.fillStyle='#d4ac68';ctx.fillText(opts.tagline,x+14,y+39);}
+  ctx.textAlign='right';ctx.font=`600 12.5px ${NUM}`;ctx.fillStyle=closing>.75?'#fff0bd':'#a0ada5';ctx.fillText(detail,x+bw-14,y+(short?23:38));
+  const barY=y+(short?33:45),barW=bw-28;
+  pillBar(ctx,x+14,barY,barW,5,ratio,barCol);
+  // 20s chapter-end closing ticks
+  if(closing>.5){ctx.fillStyle='#f4dfa0';for(let k=0;k<3;k++)ctx.fillRect(x+14+barW-14+k*5,barY-2,2,9);}
+  // 5-chapter brass diamond marks (normal 5-chapter run only)
+  if(chapterIdx>=0&&!short){
+   const cy=y+17,startX=x+bw-14-4*13;
+   const pulse=.78+.22*Math.sin((game.time||0)*2.6);
+   for(let i=0;i<5;i++){
+    const cx=startX+i*13,r=4.2,done=i<chapterIdx,cur=i===chapterIdx;
+    ctx.save();
+    if(i===3&&cur&&bm>.3){
+     ctx.fillStyle='#b85052';ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();
+     ctx.fillStyle='#131b18';ctx.beginPath();ctx.arc(cx+2,cy-1,r*.78,0,Math.PI*2);ctx.fill();
+    }else if(i===4&&(cur||done)){
+     ctx.strokeStyle='#e3bd74';ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(cx,cy,r,Math.PI,0);ctx.stroke();
+     if(closing>.1){ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*closing);ctx.stroke();}
+    }else{
+     ctx.beginPath();ctx.moveTo(cx,cy-r);ctx.lineTo(cx+r,cy);ctx.lineTo(cx,cy+r);ctx.lineTo(cx-r,cy);ctx.closePath();
+     if(done){ctx.fillStyle='#c99e56';ctx.fill();}
+     else if(cur){ctx.globalAlpha=pulse;ctx.fillStyle='#f0c97f44';ctx.fill();ctx.strokeStyle=closing>0?'#fff0bd':'#f0c97f';ctx.lineWidth=1.4;ctx.stroke();}
+     else{ctx.strokeStyle='#5a6860';ctx.lineWidth=1;ctx.stroke();}
+    }
+    ctx.restore();
+   }
+  }
+  ctx.restore();
+  // Blood Moon sparse deterministic edge embers (max 10, zero full-screen filter)
+  if(bm>.15){
+   ctx.save();ctx.globalAlpha=bm*.45;ctx.fillStyle='#b85052';
+   const t=game.time||0;
+   for(let i=0;i<10;i++){
+    const side=i%2===0?14+(i*7)%24:(w-18-(i*7)%24);
+    const py=((i*97+t*22*(1+(i%3)*.25))%(game.height-40))+20;
+    ctx.beginPath();ctx.moveTo(side,py-3);ctx.lineTo(side+2.5,py);ctx.lineTo(side,py+3);ctx.lineTo(side-2.5,py);ctx.closePath();ctx.fill();
+   }
+   ctx.restore();
+  }
  };
  game._drawSpeedRunHUD=function(){const target=catalogs.speed.KILL_TARGET,elapsed=Math.max(0,this.time-(this.speedRunStartTime||0));modePlate(this.ctx,this.width,'疾行试炼',`${this.speedRunKills||0}/${target} · ${catalogs.speed.formatTime(elapsed*1000)}`,(this.speedRunKills||0)/target);};
  game._drawBossDamagePanel=function(){
   const display=this._bossDamageDisplay;if(!display)return;
   const all=Object.entries(display.log).filter(([,value])=>value>0).sort((a,b)=>b[1]-a[1]);if(!all.length||this.width<600||this.height<500)return;
-  const rows=all.slice(0,2),ctx=this.ctx,bw=226,x=this.width-bw-12,y=138,total=all.reduce((sum,[,value])=>sum+value,0);
-  ctx.save();ctx.globalAlpha=Math.min(1,display.timer*2);card(ctx,x,y,bw,96,true,12);ctx.textAlign='left';ctx.fillStyle='#f0c97f';ctx.font=`600 12.5px ${SANS}`;ctx.fillText(text(display.bossName)+' · 已击退',x+12,y+21);
-  rows.forEach(([id,value],i)=>{const py=y+38+i*20;ctx.font=`500 11.5px ${SANS}`;ctx.fillStyle='#e7ece6';ctx.fillText(damageSource(id,catalogs).name,x+12,py);ctx.textAlign='right';ctx.fillStyle='#a0ada5';ctx.fillText(Math.round(value/total*100)+'%',x+bw-12,py);ctx.textAlign='left';});
-  ctx.font=`500 11px ${SANS}`;ctx.fillStyle='#76847c';ctx.fillText('完整记录：暂停 → 锋芒记录',x+12,y+82);ctx.restore();
+  const rows=all.slice(0,2),ctx=this.ctx,bw=236,x=this.width-bw-12,y=138,total=all.reduce((sum,[,value])=>sum+value,0);
+  const pst=rp?.getPresentation(this);
+  const barAnim=pst?Math.max(0,Math.min(1,((this.time||0)-(pst.lastBossDamagePanelStart||0))/0.35)):1;
+  ctx.save();ctx.globalAlpha=Math.min(1,display.timer*2);card(ctx,x,y,bw,106,true,12);
+  ctx.textAlign='left';ctx.fillStyle='#f0c97f';ctx.font=`600 12.5px ${SANS}`;ctx.fillText(text(display.bossName)+' · 已击退',x+12,y+21);
+  rows.forEach(([id,value],i)=>{
+   const py=y+40+i*24,pct=value/Math.max(1,total);
+   ctx.font=`500 11.5px ${SANS}`;ctx.fillStyle=i===0?'#f4dfa0':'#e7ece6';ctx.fillText(damageSource(id,catalogs).name,x+12,py);
+   ctx.textAlign='right';ctx.fillStyle=i===0?'#f0c97f':'#a0ada5';ctx.fillText(Math.round(pct*100)+'%',x+bw-12,py);ctx.textAlign='left';
+   pillBar(ctx,x+12,py+5,bw-24,3.5,pct*(i===0?barAnim:1),i===0?'#e3b664':'#7c6c52','#0d1311');
+  });
+  ctx.font=`500 11px ${SANS}`;ctx.fillStyle='#76847c';ctx.fillText('完整记录：暂停 → 锋芒记录',x+12,y+96);ctx.restore();
  };
  game._drawBossEntrance=function(){
-  const be=this._bossEntrance;if(!be||be.timer<=0)return;if(combatUILayout(this.width,this.height).narrow){mobileToast(this.ctx,'强敌来临 · '+text(be.name),this.width,this.height-112);return;}
-  const ctx=this.ctx,alpha=Math.min(1,be.timer*2,(1.5-be.timer)*4);ctx.save();ctx.globalAlpha=Math.max(0,alpha);
-  const w=Math.min(400,this.width-40),x=(this.width-w)/2,y=this.height*.32;card(ctx,x,y,w,116,true,14);
-  rrect(ctx,this.width/2-18,y+12,36,36,10);ctx.fillStyle='#222e29';ctx.fill();
-  art.drawIcon?.(ctx,'crown',this.width/2-14,y+16,28);
-  ctx.textAlign='center';ctx.fillStyle='#a0ada5';ctx.font=`500 11.5px ${SANS}`;ctx.fillText('林间的强敌，已循火而来',this.width/2,y+66);
-  ctx.font=`700 22px ${SANS}`;ctx.fillStyle='#f0c97f';ctx.fillText(be.name,this.width/2,y+96);ctx.restore();
+  const be=this._bossEntrance;if(!be||be.timer<=0)return;
+  const activeBoss=(this.bosses||[]).find(b=>b.active&&b.name===be.name)||(this.bosses||[])[0];
+  const artIdx=activeBoss?.artIndex??0;
+  const prof=rp?.getBossProfile(artIdx);
+  const doubleCount=(this.bosses||[]).filter(b=>b.active&&b.name===be.name).length;
+  const displayName=doubleCount>1?`${be.name} ×${doubleCount}`:be.name;
+  if(combatUILayout(this.width,this.height).narrow){mobileToast(this.ctx,'强敌来临 · '+text(displayName),this.width,this.height-112);return;}
+  const ctx=this.ctx,elapsed=Math.max(0,1.5-be.timer),alpha=Math.min(1,be.timer*2,elapsed*5);ctx.save();ctx.globalAlpha=Math.max(0,alpha);
+  const w=Math.min(410,this.width-40),x=(this.width-w)/2,y=this.height*.30;card(ctx,x,y,w,120,true,14);
+  const embScale=elapsed<0.18?(1.15-0.15*(elapsed/0.18)):1;
+  rrect(ctx,this.width/2-20,y+12,40,40,10);ctx.fillStyle='#1f2b26';ctx.fill();
+  if(rp?.drawBossEmblem)rp.drawBossEmblem(ctx,artIdx,this.width/2,y+32,32*embScale);
+  else art.drawIcon?.(ctx,'crown',this.width/2-14,y+18,28);
+  ctx.textAlign='center';ctx.fillStyle='#a0ada5';ctx.font=`500 11.5px ${SANS}`;ctx.fillText(prof?.tagline||'林间的强敌，已循火而来',this.width/2,y+69);
+  ctx.font=`700 22px ${SANS}`;ctx.fillStyle='#f0c97f';ctx.fillText(displayName,this.width/2,y+99);ctx.restore();
  };
  game._drawDashButton=function(ctx){
   const layout=combatUILayout(this.width,this.height).dash,{cx,cy,r}=layout;this.dashBtnRect={x:cx-r,y:cy-r,w:r*2,h:r*2,cx,cy,r};
@@ -305,7 +375,10 @@ export function installWebHUD(runtime){
    this.stageSystem._webArt=true;
    this.stageSystem._drawStageHUD=function(ctx,w,h){
     const cfg=catalogs.stages[this.currentStage];if(!cfg||this.game.isSpeedRunMode)return;const left=Math.max(0,cfg.duration-this.stageTime);
-    modePlate(ctx,w,this.game.endlessMode?'无尽守夜':cfg.name,this.game.endlessMode?`第 ${this.game.endlessWave||1} 潮`:`${Math.floor(left/60)}:${String(Math.floor(left%60)).padStart(2,'0')}`,this.stageTime/cfg.duration);
+    const pst=rp?.getPresentation(this.game);
+    const tr=pst?.chapterTransition;
+    const tag=tr&&tr.index===this.currentStage&&rp?.CHAPTER_THEMES[this.currentStage]?.tagline;
+    modePlate(ctx,w,this.game.endlessMode?'无尽守夜':cfg.name,this.game.endlessMode?`第 ${this.game.endlessWave||1} 潮`:`${Math.floor(left/60)}:${String(Math.floor(left%60)).padStart(2,'0')}`,this.stageTime/cfg.duration,this.game.endlessMode?null:{chapterIndex:this.currentStage,closing:pst?.chapterClosing||0,bloodMoonBlend:pst?.bloodMoonBlend||0,tagline:tag||''});
    };
   }
   return originalDraw();

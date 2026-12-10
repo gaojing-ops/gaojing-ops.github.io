@@ -366,8 +366,9 @@ const PROCEDURAL_SFX = {
         });
     },
 
-    // Boss出现 - 深沉警告
-    boss: (ctx, vol) => {
+    // Boss出现 - 深沉警告（接入生存总线）
+    boss: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sawtooth';
@@ -378,9 +379,119 @@ const PROCEDURAL_SFX = {
         gain.gain.setValueAtTime(vol * 0.3, ctx.currentTime + 0.5);
         gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(out);
         osc.start(ctx.currentTime);
         osc.stop(ctx.currentTime + 0.6);
+    },
+
+    // 章节完成 - 两音上行铜弦（与 Boss 低频警告区分）
+    chapter_clear: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        [392, 523.25].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.09);
+            g.gain.setValueAtTime(0.001, now + i * 0.09);
+            g.gain.linearRampToValueAtTime(vol * 0.22, now + i * 0.09 + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.28);
+            osc.connect(g); g.connect(out);
+            osc.start(now + i * 0.09); osc.stop(now + i * 0.09 + 0.3);
+        });
+    },
+
+    // 血月降临 - 380ms 暗红低沉下坠
+    blood_moon: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(128, now);
+        osc.frequency.exponentialRampToValueAtTime(52, now + 0.36);
+        g.gain.setValueAtTime(vol * 0.26, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        osc.connect(g); g.connect(out);
+        osc.start(now); osc.stop(now + 0.39);
+    },
+
+    // 破晓降临 - 温暖上行铜钟余音
+    dawn_break: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        [440, 554.37, 659.25].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.11);
+            g.gain.setValueAtTime(0.001, now + i * 0.11);
+            g.gain.linearRampToValueAtTime(vol * 0.22, now + i * 0.11 + 0.025);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.42);
+            osc.connect(g); g.connect(out);
+            osc.start(now + i * 0.11); osc.stop(now + i * 0.11 + 0.45);
+        });
+    },
+
+    // 赏金标记 - 短促铜扣声
+    bounty_mark: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(740, now);
+        osc.frequency.exponentialRampToValueAtTime(988, now + 0.07);
+        g.gain.setValueAtTime(vol * 0.18, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.connect(g); g.connect(out);
+        osc.start(now); osc.stop(now + 0.12);
+    },
+
+    // 赏金兑现 - 清脆落印音
+    bounty_claim: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        [659.25, 987.77].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + i * 0.055);
+            g.gain.setValueAtTime(vol * 0.22, now + i * 0.055);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.16);
+            osc.connect(g); g.connect(out);
+            osc.start(now + i * 0.055); osc.stop(now + i * 0.055 + 0.17);
+        });
+    },
+
+    // 索魂者初现 - 280ms 灰暗低音
+    reaper_arrive: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(148, now);
+        osc.frequency.exponentialRampToValueAtTime(78, now + 0.26);
+        g.gain.setValueAtTime(vol * 0.24, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.connect(g); g.connect(out);
+        osc.start(now); osc.stop(now + 0.29);
+    },
+
+    // Boss 破印 - 低沉碎裂共鸣
+    boss_shatter: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(280, now);
+        osc.frequency.exponentialRampToValueAtTime(72, now + 0.24);
+        g.gain.setValueAtTime(vol * 0.28, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.connect(g); g.connect(out);
+        osc.start(now); osc.stop(now + 0.27);
     },
 
     // 事件触发 - 铃声
@@ -598,8 +709,9 @@ const PROCEDURAL_SFX = {
         osc.stop(ctx.currentTime + 0.12);
     },
 
-    // Boss 转段阶段
-    boss_phase: (ctx, vol) => {
+    // Boss 转段阶段（接入生存总线）
+    boss_phase: (ctx, vol, dest) => {
+        const out = dest || ctx.destination;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sawtooth';
@@ -609,7 +721,7 @@ const PROCEDURAL_SFX = {
         gain.gain.setValueAtTime(vol * 0.4, ctx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(out);
         osc.start(ctx.currentTime);
         osc.stop(ctx.currentTime + 0.5);
     },
@@ -815,6 +927,13 @@ function sfxCrit() { _play('crit'); }
 function sfxDodge(isTrueDodge = true) { _play('dodge', 1, isTrueDodge); }
 function sfxMultiKill(tier = 1) { _play('multi_kill', 1, tier); }
 function sfxBossWarning() { _play('boss_warning'); }
+function sfxChapterClear() { _play('chapter_clear'); }
+function sfxBloodMoon() { _play('blood_moon'); }
+function sfxDawnBreak() { _play('dawn_break'); }
+function sfxBountyMark() { _play('bounty_mark'); }
+function sfxBountyClaim() { _play('bounty_claim'); }
+function sfxReaperArrive() { _play('reaper_arrive'); }
+function sfxBossShatter() { _play('boss_shatter'); }
 function sfxKill() { _play('kill'); }
 function sfxGem() { _play('gem'); }
 function sfxLevelUp() { _play('levelup'); }
@@ -913,6 +1032,13 @@ module.exports = {
     sfxDodge,
     sfxMultiKill,
     sfxBossWarning,
+    sfxChapterClear,
+    sfxBloodMoon,
+    sfxDawnBreak,
+    sfxBountyMark,
+    sfxBountyClaim,
+    sfxReaperArrive,
+    sfxBossShatter,
     sfxKill,
     sfxGem,
     sfxLevelUp,

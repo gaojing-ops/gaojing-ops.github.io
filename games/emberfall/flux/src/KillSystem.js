@@ -5,6 +5,7 @@ const SFX = require('./SFX');
 const Gem = require('./Gem');
 const { vibrate } = require('./platform');
 const { MONSTERS: MONSTER_PALETTES } = require('./FacetedArt');
+const RunPresentation = require('./RunPresentation');
 
 function installKillSystem(Game) {
 
@@ -228,6 +229,7 @@ function installKillSystem(Game) {
 				const bt = this._bountyTarget;
 				this._bountyTarget = null;
 				this._bountyTimer = 45;
+				RunPresentation.onBountyEscaped(this, bt);
 				this.spawnDamageNumber(bt.x, bt.y - 30, '\u8D4F\u91D1\u9003\u8DF1!', '#ff4444', false);
 				if (bt.active) bt.die();
 			}
@@ -266,26 +268,31 @@ function installKillSystem(Game) {
 
 		// 随机奖励
 		const roll = Math.random();
+		let summary = '赏金兑现';
 		if (roll < 0.25) {
 			// 宝箱
 			this.spawnPickup(enemy.x, enemy.y, 'chest');
-			this.spawnDamageNumber(enemy.x, enemy.y - 40, '\u8D4F\u91D1: \u5B9D\u7BB1!', '#ffcc00', false);
+			summary = '赏金兑现 · 宝箱已掉落';
+			this.spawnDamageNumber(enemy.x, enemy.y - 40, summary, '#ffcc00', false);
 		} else if (roll < 0.5) {
 			// 回血 50%
 			const heal = this.player.heal(Math.floor(this.player.maxHp * 0.5));
-
-			this.spawnDamageNumber(enemy.x, enemy.y - 40, '\u8D4F\u91D1: +' + heal + ' HP', '#44ff88', false);
+			summary = '赏金兑现 · 恢复 ' + Math.round(heal) + ' 生命';
+			this.spawnDamageNumber(enemy.x, enemy.y - 40, summary, '#44ff88', false);
 		} else if (roll < 0.75) {
 			// 金币
 			const gold = 80 + Math.floor(Math.random() * 120);
 			if (this.meta) this.meta.addChips(gold);
-			this.spawnDamageNumber(enemy.x, enemy.y - 40, '\u8D4F\u91D1: +' + gold + ' \u82AF\u7247', '#ffcc00', false);
+			summary = '赏金兑现 · 获得 ' + gold + ' 余烬';
+			this.spawnDamageNumber(enemy.x, enemy.y - 40, summary, '#ffcc00', false);
 		} else {
 			// XP 大量经验
 			const xp = Math.floor(this.player.maxXp * 0.8);
 			this.player.gainXp(xp);
-			this.spawnDamageNumber(enemy.x, enemy.y - 40, '\u8D4F\u91D1: +' + xp + ' XP', '#00ffcc', false);
+			summary = '赏金兑现 · +' + xp + ' 经验';
+			this.spawnDamageNumber(enemy.x, enemy.y - 40, summary, '#00ffcc', false);
 		}
+		RunPresentation.onBountyClaimed(this, enemy, summary);
 
 		if (this.particles) {
 			this.particles.emit(enemy.x, enemy.y, { count: 15, speed: 120, life: 0.5, color: '#ffcc00', size: 4 });

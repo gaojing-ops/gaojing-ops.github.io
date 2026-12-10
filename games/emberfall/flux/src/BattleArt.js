@@ -1,6 +1,7 @@
 // Presentation only. Geometry reads the original actors and warning records.
 // Warm terracotta marks hostile attacks; friendly elements retain muted pigments.
 const F=require('./FacetedArt');
+const RP=require('./RunPresentation');
 const TAU=Math.PI*2,INK='#0b1713',BONE='#f5e4bc',DANGER='#ed8669',DARK='#8f3f31',GOLD='#e7bd70',IVORY='#fff0bd';
 const telegraphMax=new WeakMap();
 const bossHpLag=new WeakMap();
@@ -69,12 +70,14 @@ function drawBossActor(c,b){
  let lagState=bossHpLag.get(b);
  if(!lagState){lagState={lag:pct,lastTime:nowT};bossHpLag.set(b,lagState);}
  else{const dt=Math.max(0,Math.min(.1,nowT-lagState.lastTime));lagState.lastTime=nowT;lagState.lag=pct>lagState.lag?pct:Math.max(pct,lagState.lag-dt*.28);}
- c.save();c.lineWidth=1.5;c.fillStyle='#07140f';c.fillRect(x-4,y-4,w+8,19);c.strokeStyle='#e7ce99';c.strokeRect(x-4,y-4,w+8,19);
+ const pulse=RP.getBossPhasePulse(b.game,b);
+ c.save();c.lineWidth=pulse?(1.5+pulse.ratio*1.4):1.5;c.fillStyle='#07140f';c.fillRect(x-4,y-4,w+8,19);c.strokeStyle=pulse?(pulse.phase>=3?'#d6624f':IVORY):(b.phase>=3?'#cf785c':'#e7ce99');c.strokeRect(x-4,y-4,w+8,19);
  if(lagState.lag>pct+.002){c.fillStyle='#b36a43';c.fillRect(x+w*pct,y,w*(lagState.lag-pct),10);}
  c.fillStyle=pct>.35?'#edbd78':'#ed8c74';c.fillRect(x,y,w*pct,10);c.fillStyle=INK;for(const mark of [.35,.7])c.fillRect(x+w*mark-1,y,2,10);
  c.font='700 14px "Microsoft YaHei",sans-serif';c.textAlign='center';const titleW=Math.max(w,c.measureText(b.name).width+16);c.fillStyle='#07140ff0';c.fillRect(b.x-titleW/2,y-29,titleW,22);c.fillStyle='#fff0c3';c.fillText(b.name,b.x,y-12);
  c.font='700 10px Georgia,serif';c.lineWidth=3;c.strokeStyle='#07140f';const hp=`${Math.ceil(b.hp)} / ${b.maxHp}`;c.strokeText(hp,b.x,y+9);c.fillStyle='#fff9df';c.fillText(hp,b.x,y+9);
- for(let i=0;i<(b.phase||1);i++)diamond(c,b.x+(i-((b.phase||1)-1)/2)*9,y+23,3,b.phase===3?DANGER:GOLD);
+ const curPhase=b.phase||1;
+ for(let i=0;i<3;i++){const px=b.x+(i-1)*10;const filled=i<curPhase;const col=i===2&&curPhase>=3?'#d6624f':GOLD;polygon(c,[[px,y+20],[px+3.2,y+23],[px,y+26],[px-3.2,y+23]],filled?col:null,col);}
  if(b.slowed>0){ring(c,b.x,b.y+b.radius*.55,b.radius*1.25,'#addce8',.7,.4);F.drawIcon(c,'snow',b.x+b.radius-5,b.y-b.radius*1.5,19);}
  if(b.shield>0)ring(c,b.x,b.y-b.radius*.45,b.radius*1.55,'#a8bbb5',.75,1.25,8);c.restore();return true;
 }
@@ -89,8 +92,29 @@ function drawEnemyActor(c,e){
  F.drawMonster(c,e);
  if(e.frozen>0){c.save();c.globalAlpha*=.65;for(const side of [-1,1])polygon(c,[[e.x+side*r*1.05,e.y+r*.6],[e.x+side*r*1.3,e.y-r*.7],[e.x+side*r*.6,e.y-r*1.3],[e.x+side*r*.5,e.y+r*.6]],'#8baead','#d2dfce');c.restore();}
  if(e.shield>0||e.invincibleTimer>0)ring(c,e.x,e.y-r*.5,r*1.4,e.invincibleTimer>0?GOLD:'#a4b8bc',.75,1.2,8);
- if(e.isElite){F.drawIcon(c,'crown',e.x-9,e.y-r*2.5-15,18);ring(c,e.x,e.y+r*.8,r*1.4,GOLD,.65,.38);if(e.game.qualityLevel>=.5)for(let i=0;i<(e._affixColors||[]).length;i++)diamond(c,e.x+(i-((e._affixColors.length-1)/2))*9,e.y-r*2.5-18,3,F.pigment(e._affixColors[i]).main);}
- if(e._isBounty)F.drawIcon(c,'coin',e.x-8,e.y-r*2.5-34,16);c.restore();return true;
+ // 统一特殊敌人单一主徽记：赏金 > 索魂者 > Boss先锋 > 精英（避免多层大图标堆叠）
+ const identity=RP.getEnemyIdentity(e.game,e);
+ if(identity==='bounty'){
+  const by=e.y-r*2.5-10;
+  polygon(c,[[e.x,by-10],[e.x+8,by],[e.x,by+10],[e.x-8,by]],null,'#e3b664');
+  F.drawIcon(c,'coin',e.x-7,by-7,14);
+  ring(c,e.x,e.y+r*.8,r*1.45,'#e3b664',.75,.38);
+ }else if(identity==='reaper'){
+  const by=e.y-r*2.5-8;
+  polygon(c,[[e.x-7,by-7],[e.x,by+6],[e.x+7,by-7],[e.x,by-2]],'#aa91c6',INK);
+  ring(c,e.x,e.y+r*.8,r*1.45,'#aa91c6',.7,.38);
+ }else if(identity==='vanguard'){
+  const by=e.y-r*2.5-8;
+  polygon(c,[[e.x-7,by-6],[e.x+7,by-6],[e.x+6,by+2],[e.x,by+8],[e.x-6,by+2]],'#b86552',IVORY);
+  ring(c,e.x,e.y+r*.8,r*1.45,'#b86552',.7,.38);
+ }else if(identity==='elite'||e.isElite){
+  F.drawIcon(c,'crown',e.x-9,e.y-r*2.5-15,18);
+  ring(c,e.x,e.y+r*.8,r*1.4,GOLD,.65,.38);
+ }
+ if(e.isElite&&e.game.qualityLevel>=.5){
+  for(let i=0;i<(e._affixColors||[]).length;i++)diamond(c,e.x+(i-((e._affixColors.length-1)/2))*9,e.y-r*2.5-22,3,F.pigment(e._affixColors[i]).main);
+ }
+ c.restore();return true;
 }
 function drawHostileProjectiles(c,group,color){
  if(!group.length)return;c.save();c.fillStyle='#873f35';c.strokeStyle=DANGER;c.lineWidth=1.6;
