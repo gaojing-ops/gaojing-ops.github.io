@@ -15,7 +15,7 @@ export function createCamp(runtime,platform,afterAction=()=>{}){
  const name=root.querySelector('#camp-hero-name'),summary=root.querySelector('#camp-hero-stats');
  const curseList=root.querySelector('#camp-curses'),start=root.querySelector('#camp-start');
  const modeButtons=[...root.querySelectorAll('[data-run-mode]')];
- let selected=Object.keys(CHARACTERS)[0],mode='normal',backdrop=null,progressSignature='',starting=false;
+ let selected=Object.keys(CHARACTERS)[0],mode='normal',backdrop=null,progressSignature='',starting=false,pendingFusionId=null,pendingFusionLabel='';
  let chosenCurses=new Set();
  const cards=new Map();
  const gods=runtime.catalogs?.pantheon?.DEITIES;
@@ -41,7 +41,7 @@ export function createCamp(runtime,platform,afterAction=()=>{}){
   button.setAttribute('aria-label',`${character.name} · ${HERO_COPY[id]?.[0]||character.desc}`);
   button.innerHTML=`<canvas class="hero-portrait" width="160" height="160" aria-hidden="true"></canvas><span class="hero-card-copy"><strong>${escape(character.name)}</strong><small>${escape(HERO_COPY[id]?.[0]||character.desc)}</small><span>${Math.round(character.stats.maxHp)} 生命 · ${Math.round(character.stats.speed)} 移速</span></span><span class="hero-check" aria-hidden="true">◆</span>`;
   const portrait=button.querySelector('canvas');art.drawPortrait(portrait.getContext('2d'),id,0,0,160);
-  button.addEventListener('click',()=>{selected=id;selectHero();});heroes.append(button);cards.set(id,button);
+  button.addEventListener('click',()=>{if(selected!==id){pendingFusionId=null;pendingFusionLabel='';}selected=id;selectHero();});heroes.append(button);cards.set(id,button);
  }
  function selectHero(){
   for(const [id,button] of cards){button.classList.toggle('selected',id===selected);button.setAttribute('aria-pressed',String(id===selected));}
@@ -51,7 +51,7 @@ export function createCamp(runtime,platform,afterAction=()=>{}){
   const startWeaponId=c.startWeapon;
   const startWeaponName=startWeaponId&&runtime.catalogs?.weapons?.[startWeaponId]?entry('weapons',startWeaponId,runtime.catalogs.weapons[startWeaponId]).name:'';
   summary.textContent=`${startWeaponName?`起手武器：${startWeaponName} · `:''}生命 ${c.stats.maxHp} · 移速 ${c.stats.speed} · 伤害 ${Math.round(c.stats.might*100)}%`;
-  root.querySelector('#camp-start-hero').textContent=`以${c.name}的身份${gods?`，携${gods[game.selectedPatron].name}之誓`:""}，踏入长夜。`;
+  root.querySelector('#camp-start-hero').textContent=`以${c.name}的身份${gods?`，携${gods[game.selectedPatron].name}之誓`:""}，踏入长夜。${pendingFusionLabel?`（目标融合：${pendingFusionLabel}）`:''}`;
  }
  function refreshCurses(){
   const signature=JSON.stringify(game.meta?.data||{});if(signature===progressSignature)return;progressSignature=signature;
@@ -74,7 +74,7 @@ export function createCamp(runtime,platform,afterAction=()=>{}){
   }
  }
  for(const button of modeButtons)button.addEventListener('click',()=>{
-  mode=button.dataset.runMode;const buildButton=root.querySelector('#camp-build');if(buildButton)buildButton.hidden=mode!=='normal';for(const other of modeButtons)other.setAttribute('aria-pressed',String(other===button));
+  mode=button.dataset.runMode;if(mode!=='normal'){pendingFusionId=null;pendingFusionLabel='';}const buildButton=root.querySelector('#camp-build');if(buildButton)buildButton.hidden=mode!=='normal';for(const other of modeButtons)other.setAttribute('aria-pressed',String(other===button));
   root.querySelector('#camp-conditions').hidden=mode!=='normal';
   root.querySelector('#camp-mode-note').textContent=({normal:'五个章节，每章四分钟。沿途选择奖励，组合武器与觉醒。',boss:'迎接十波首领，波间选择强化，挑战连续作战的极限。',speed:'以最快速度完成击杀目标，留下你的远征纪录。'})[mode];
  });
@@ -90,6 +90,10 @@ export function createCamp(runtime,platform,afterAction=()=>{}){
    }
    // The web homepage already presents movement, dash and skill guidance.
    for(let step=0;step<3&&game._tutorialStep>=0&&game._advanceTutorial;step++)game._advanceTutorial();
+   if(pendingFusionId&&mode==='normal'){
+    runtime.catalogs?.progression?.setPreferredFusion?.(game,pendingFusionId);
+    pendingFusionId=null;pendingFusionLabel='';
+   }
    afterAction();
   }finally{starting=false;start.disabled=false;}
  }
@@ -106,6 +110,17 @@ export function createCamp(runtime,platform,afterAction=()=>{}){
    const visible=['title','charSelect','curseSelect'].includes(sm.currentSceneName);root.hidden=!visible;if(play)play.hidden=visible;
    document.getElementById('game-shell').classList.toggle('at-camp',visible);
    if(!visible){destroy();return false;}
+   if(game._campPreset){
+    const pre=game._campPreset;game._campPreset=null;
+    if(pre.charId&&CHARACTERS[pre.charId])selected=pre.charId;
+    if(pre.patronId&&gods&&Object.hasOwn(gods,pre.patronId)){
+     game.selectedPatron=pre.patronId;
+     for(const b of root.querySelectorAll?.('.god-card')||[])b.setAttribute('aria-pressed',String(b.dataset.god===pre.patronId));
+    }
+    pendingFusionId=pre.fusionId||null;
+    pendingFusionLabel=pre.label||'';
+    selectHero();
+   }
    if(!backdrop)backdrop=createCampBackdrop(background);
    refreshCurses();return true;
   },restart(){startJourney();},destroy,

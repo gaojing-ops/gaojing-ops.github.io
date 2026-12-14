@@ -14,6 +14,8 @@ class UpgradeSystem {
 		this._initMetaCounts();
 		// 放逐列表（本局内排除的升级ID）
 		this.banishList = [];
+		// 玩家自选本局融合目标（仅影响下一次合法材料引导，不刷新当前手牌）
+		this.preferredFusionId = null;
 	}
 
 	_initMetaCounts() {
@@ -228,7 +230,8 @@ class UpgradeSystem {
 		}
 		// Keep one selectable path to a carried fusion: periodic guidance, and
         // protect the final free slot from being filled before its partner appears.
-        const ready = pool.find(o => o.type === 'evolve' && o.isUnion);
+        const ready = (plan && pool.find(o => o.type === 'evolve' && o.isUnion && o.weaponId === plan.id))
+            || pool.find(o => o.type === 'evolve' && o.isUnion);
         const guided = ready || (p.level >= 8 && (p.level % 4 === 0 || p.weapons.length === 5)
             ? pool.find(o => o.fusionRole === 'partner') || pool.find(o => o.fusionRole === 'temper') : null);
         if (guided && !selected.includes(guided)) {

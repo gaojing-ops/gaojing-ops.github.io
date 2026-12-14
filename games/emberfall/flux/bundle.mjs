@@ -459,9 +459,10 @@ module.exports.ACHIEVEMENT_DEFS = ACHIEVEMENT_DEFS;
 const Facets=require('./FacetedArt');
 const Vfx=require('./SpellVfx');
 const RP=require('./RunPresentation');
-module.exports={...Facets,...require('./BattleArt'),...require('./NightMagic'),...require('./WeaponArt'),drawImpact:Vfx.drawImpact,drawDeathShatter:Vfx.drawDeathShatter,runPresentation:RP,HEROES:Object.keys(Facets.HEROES),MONSTERS:Object.keys(Facets.MONSTERS)};
+const EC=require('./EventChoice');
+module.exports={...Facets,...require('./BattleArt'),...require('./NightMagic'),...require('./WeaponArt'),drawImpact:Vfx.drawImpact,drawDeathShatter:Vfx.drawDeathShatter,runPresentation:RP,eventChoice:EC,HEROES:Object.keys(Facets.HEROES),MONSTERS:Object.keys(Facets.MONSTERS)};
 
-},{"./FacetedArt":"src/FacetedArt.js","./SpellVfx":"src/SpellVfx.js","./RunPresentation":"src/RunPresentation.js","./BattleArt":"src/BattleArt.js","./NightMagic":"src/NightMagic.js","./WeaponArt":"src/WeaponArt.js"}],
+},{"./FacetedArt":"src/FacetedArt.js","./SpellVfx":"src/SpellVfx.js","./RunPresentation":"src/RunPresentation.js","./EventChoice":"src/EventChoice.js","./BattleArt":"src/BattleArt.js","./NightMagic":"src/NightMagic.js","./WeaponArt":"src/WeaponArt.js"}],
 "src/ArtLayout.js":[function(require,module,exports){
 // Generated sprite atlas coordinates; source images are preserved.
 module.exports = {"heroes":{"width":1254,"height":1254,"columns":3,"rows":3,"rects":[[0,23,418,375],[419,0,417,398],[837,31,399,365],[0,398,418,420],[418,398,418,420],[836,401,406,413],[17,818,401,436],[418,818,418,422],[836,825,404,429]],"alpha":[0,255],"bytes":2305417},"terrain":{"width":1536,"height":1024,"columns":3,"rows":2,"rects":[[0,0,512,512],[512,0,512,512],[1024,0,512,512],[0,512,512,512],[512,512,512,512],[1024,512,512,512]],"alpha":[255,255],"bytes":3600923},"monsters":{"width":1254,"height":1254,"columns":6,"rows":6,"rects":[[0,23,216,189],[216,17,213,195],[429,0,198,212],[627,17,210,195],[837,30,202,182],[1039,5,215,207],[0,212,216,200],[216,212,213,200],[429,212,198,200],[627,212,210,200],[837,212,202,200],[1039,212,201,200],[0,412,216,195],[216,412,213,195],[429,412,198,195],[627,412,210,195],[837,412,202,195],[1039,412,215,195],[0,607,216,208],[216,607,213,208],[429,607,198,208],[627,607,210,208],[837,607,202,208],[1039,607,201,208],[0,815,216,188],[216,815,213,188],[429,815,198,188],[627,815,210,188],[837,815,202,188],[1039,815,205,188],[0,1003,216,251],[216,1003,213,251],[429,1003,198,251],[627,1003,210,251],[837,1003,202,251],[1039,1003,215,251]],"alpha":[0,255],"bytes":2790439},"bosses":{"width":1983,"height":793,"columns":5,"rows":2,"rects":[[0,0,379,392],[379,0,405,392],[784,0,420,392],[1204,0,384,392],[1588,0,395,392],[0,392,379,401],[379,392,405,401],[784,392,420,401],[1204,392,384,401],[1588,392,395,401]],"alpha":[0,255],"bytes":3244105}};
@@ -6706,6 +6707,152 @@ module.exports = { Enemy, TYPES, AFFIX_DEFS, rollAffixes };
 module.exports.default = Enemy;
 
 },{"./Renderer":"src/Renderer.js","./MathLUT":"src/MathLUT.js","./SpriteCache":"src/SpriteCache.js","./Art":"src/Art.js"}],
+"src/EventChoice.js":[function(require,module,exports){
+// Active-consent 8s invitation window for high-pressure events (time_rift / density_surge).
+// Standard 5-chapter mode only (Chapter 2+), max 2 offers/run, max 1/chapter.
+// Consuming marks spent BEFORE executing action to prevent duplicate triggers.
+
+const SFX = require('./SFX');
+const { getClarity } = require('./VisualClarity');
+
+const OFFERABLE = Object.freeze({
+    time_rift:     { duration: 10, title: '急潮之隙', summary: '10秒敌人移速×2 · 经验×3' },
+    density_surge: { duration: 20, title: '万兽入林', summary: '20秒刷怪激增 · 经验×2' },
+});
+
+const WINDOW_SEC = 8.0;
+const states = new WeakMap();
+
+function getState(game) {
+    if (!game) return null;
+    let st = states.get(game);
+    if (!st) {
+        st = { lastTime: 0, offersUsed: 0, offeredChapters: new Set(), pending: null };
+        states.set(game, st);
+    }
+    return st;
+}
+
+function resetChoice(game) {
+    if (!game) return;
+    states.set(game, { lastTime: 0, offersUsed: 0, offeredChapters: new Set(), pending: null });
+}
+
+function isStandardFiveChapter(game) {
+    return !!(game && game.stageSystem && !game.bossRushMode && !game.isSpeedRunMode && !game.endlessMode && !game.isDailyMode);
+}
+
+function isEffectActive(game, id) {
+    if (id === 'time_rift') return !!game.timeRift;
+    if (id === 'density_surge') return !!game._densitySurge;
+    return false;
+}
+
+function canOffer(game, event) {
+    if (!event || !OFFERABLE[event.id] || !isStandardFiveChapter(game)) return false;
+    if (!game.isRunning || game._runSettled) return false;
+    const st = getState(game);
+    if (st.pending || st.offersUsed >= 2) return false;
+    const stageIdx = game.stageSystem.currentStage || 0;
+    if (stageIdx < 1 || st.offeredChapters.has(stageIdx)) return false;
+    if (isEffectActive(game, event.id)) return false;
+    const cfg = game.stageSystem.getCurrentStage ? game.stageSystem.getCurrentStage() : null;
+    if (cfg && cfg.duration > 0) {
+        const remaining = Math.max(0, cfg.duration - (game.stageSystem.stageTime || 0));
+        if (remaining < WINDOW_SEC + OFFERABLE[event.id].duration) return false;
+    }
+    return true;
+}
+
+function tryOffer(game, event) {
+    if (!canOffer(game, event)) return false;
+    const st = getState(game);
+    const stageIdx = game.stageSystem.currentStage || 0;
+    const meta = OFFERABLE[event.id];
+    st.offersUsed++;
+    st.offeredChapters.add(stageIdx);
+    st.pending = {
+        id: event.id,
+        title: meta.title,
+        summary: meta.summary,
+        stageIdx,
+        timer: WINDOW_SEC,
+        maxTimer: WINDOW_SEC,
+        event,
+    };
+    const urgent = getClarity(game).bossUrgencyActive;
+    if (!urgent && SFX.sfxBountyMark) SFX.sfxBountyMark();
+    return true;
+}
+
+function getPending(game) {
+    const st = game ? states.get(game) : null;
+    return st ? st.pending : null;
+}
+
+function accept(game) {
+    const st = game ? states.get(game) : null;
+    if (!st || !st.pending) return false;
+    // Pause / upgrade / non-playing scene: neither execute nor consume invitation
+    if (!game.isRunning || game.isPaused || game._runSettled) return false;
+    if (game.sceneManager && game.sceneManager.currentSceneName && game.sceneManager.currentSceneName !== 'playing') return false;
+    if (st.pending.timer <= 0) { st.pending = null; return false; }
+    // Mark consumed FIRST to prevent double-click / key-repeat re-execution
+    const req = st.pending;
+    st.pending = null;
+    if ((game.stageSystem?.currentStage || 0) !== req.stageIdx) return false;
+    if (isEffectActive(game, req.id)) return false;
+
+    if (SFX.sfxCurse) SFX.sfxCurse();
+    if (game.eventSystem) {
+        game.eventSystem.eventBanner = { text: `${req.title}：${req.summary}`, timer: 3.0 };
+    }
+    if (req.event && typeof req.event.action === 'function') {
+        req.event.action(game);
+    }
+    return true;
+}
+
+function dismiss(game) {
+    const st = game ? states.get(game) : null;
+    if (!st || !st.pending) return false;
+    st.pending = null;
+    return true;
+}
+
+function update(game, dt) {
+    const st = game ? states.get(game) : null;
+    if (!st) return;
+    const now = game.time || 0;
+    if (now < st.lastTime - 0.5) {
+        resetChoice(game);
+        return;
+    }
+    st.lastTime = now;
+    if (!st.pending) return;
+    if (!game.isRunning || game._runSettled || (game.stageSystem?.currentStage || 0) !== st.pending.stageIdx) {
+        st.pending = null;
+        return;
+    }
+    st.pending.timer -= Math.max(0, Math.min(0.1, dt || 0));
+    if (st.pending.timer <= 0) {
+        st.pending = null;
+    }
+}
+
+module.exports = {
+    OFFERABLE,
+    WINDOW_SEC,
+    resetChoice,
+    canOffer,
+    tryOffer,
+    getPending,
+    accept,
+    dismiss,
+    update,
+};
+
+},{"./SFX":"src/SFX.js","./VisualClarity":"src/VisualClarity.js"}],
 "src/EventEnhancer.js":[function(require,module,exports){
 // ─── 高潮事件系统 ──────────────────────────────────
 // 特殊事件在游戏中触发，增加紧张感和奖励
@@ -6888,6 +7035,7 @@ module.exports = { EventEnhancer };
 const { now: perfNow } = require('./platform');
 const { fastSin, fastCos } = require('./MathLUT');
 const SFX = require('./SFX');
+const EventChoice = require('./EventChoice');
 
 const EVENT_DEFS = [
 
@@ -7426,6 +7574,8 @@ class EventSystem {
 		if (pool.length === 0) return;
 
 		const event = pool[Math.floor(Math.random() * pool.length)];
+		// 标准五章远征第2章起，高风险事件(急潮之隙/万兽入林)转为8秒主动承接窗口
+		if (EventChoice.tryOffer(this.game, event)) return;
 		// 播放事件音效（正面/挑战用 sfxEvent，负面用 sfxCurse）
 		if (category === 'negative') SFX.sfxCurse();
 		else SFX.sfxEvent();
@@ -7499,7 +7649,7 @@ class EventSystem {
 module.exports = { EventSystem, EVENT_DEFS };
 module.exports.default = EventSystem;
 
-},{"./platform":"src/platform.js","./MathLUT":"src/MathLUT.js","./SFX":"src/SFX.js"}],
+},{"./platform":"src/platform.js","./MathLUT":"src/MathLUT.js","./SFX":"src/SFX.js","./EventChoice":"src/EventChoice.js"}],
 "src/Evolution.js":[function(require,module,exports){
 // ─── 超武进化系统 ──────────────────────────
 // 当武器满级 + 拥有特定被动时，可以进化为超级武器
@@ -8394,9 +8544,9 @@ module.exports={preload,drawHero,drawPortrait,drawMonster,drawBoss,drawIcon,draw
 "src/FusionGuidance.js":[function(require,module,exports){
 // Follow a feasible recipe from carried weapons; never invent rewards or replace slots.
 const { UNION_RECIPES } = require('./Evolution');
-function fusionPlan(game) {
+function feasibleFusions(game) {
  const p=game.player,carried=p?.weapons||[],banned=game.upgradeSystem?.banishList||[];
- if(!p||game.curseSingleWeapon)return null;
+ if(!p||game.curseSingleWeapon)return [];
  const routes=Object.entries(UNION_RECIPES).flatMap(([id,recipe])=>{
   if(carried.some(w=>w.id===recipe.resultId)||banned.includes('union_'+id))return [];
   const ids=[id,recipe.requireWeapon],held=ids.map(id=>carried.find(w=>w.id===id));
@@ -8405,7 +8555,23 @@ function fusionPlan(game) {
   const score=held.filter(Boolean).length*100-carried.findIndex(w=>ids.includes(w.id));
   return [{id,recipe,ids,held,score}];
  });
- routes.sort((a,b)=>b.score-a.score);return routes[0]||null;
+ routes.sort((a,b)=>b.score-a.score);
+ return routes;
+}
+function fusionPlan(game) {
+ const routes=feasibleFusions(game);
+ if(!routes.length)return null;
+ const pref=game.upgradeSystem?.preferredFusionId;
+ if(pref){
+  const chosen=routes.find(r=>r.id===pref);
+  if(chosen)return chosen;
+ }
+ return routes[0];
+}
+function setPreferredFusion(game, fusionId) {
+ if(!game?.upgradeSystem)return false;
+ game.upgradeSystem.preferredFusionId=fusionId||null;
+ return true;
 }
 function fusionRole(option,plan) {
  if(!plan)return '';
@@ -8414,7 +8580,7 @@ function fusionRole(option,plan) {
  if(option.type==='weapon_up'&&plan.ids.includes(option.id))return 'temper';
  return '';
 }
-module.exports={fusionPlan,fusionRole};
+module.exports={fusionPlan,feasibleFusions,setPreferredFusion,fusionRole};
 
 },{"./Evolution":"src/Evolution.js"}],
 "src/Game.js":[function(require,module,exports){
@@ -8438,6 +8604,7 @@ const MapManager = require('./MapManager');
 const { drawDamageNumber } = require('./Renderer');
 const SFX = require('./SFX');
 const RunPresentation = require('./RunPresentation');
+const EventChoice = require('./EventChoice');
 const { applyCurses } = require('./CurseSystem');
 const { SynergySystem } = require('./SynergySystem');
 const { EventEnhancer } = require('./EventEnhancer');
@@ -9484,6 +9651,7 @@ class Game {
 		}
 		// 局内演出状态推进（在 Boss 压缩前捕获阶段变化与击杀破印）
 		RunPresentation.updatePresentation(this, dt);
+		EventChoice.update(this, dt);
 
 		// Boss 弹幕
 		for (const eb of this.enemyBullets) {
@@ -10847,7 +11015,7 @@ installRenderSystem(Game);
 
 module.exports = Game;
 
-},{"./Input":"src/Input.js","./FusionGuidance":"src/FusionGuidance.js","./Pantheon":"src/Pantheon.js","./Relic":"src/Relic.js","./Player":"src/Player.js","./Enemy":"src/Enemy.js","./Weapons":"src/Weapons.js","./Gem":"src/Gem.js","./Boss":"src/Boss.js","./Pickup":"src/Pickup.js","./EventSystem":"src/EventSystem.js","./ParticleSystem":"src/ParticleSystem.js","./MapManager":"src/MapManager.js","./Renderer":"src/Renderer.js","./SFX":"src/SFX.js","./RunPresentation":"src/RunPresentation.js","./CurseSystem":"src/CurseSystem.js","./SynergySystem":"src/SynergySystem.js","./EventEnhancer":"src/EventEnhancer.js","./AchievementSystem":"src/AchievementSystem.js","./UpgradeSystem":"src/UpgradeSystem.js","./platform":"src/platform.js","./MetaSystem":"src/MetaSystem.js","./Character":"src/Character.js","./DailyChallenge":"src/DailyChallenge.js","./UIRenderer":"src/UIRenderer.js","./WeaponCombos":"src/WeaponCombos.js","./HUD":"src/HUD.js","./ComboSystem":"src/ComboSystem.js","./SpawnSystem":"src/SpawnSystem.js","./CollisionSystem":"src/CollisionSystem.js","./ChestSystem":"src/ChestSystem.js","./KillSystem":"src/KillSystem.js","./RenderSystem":"src/RenderSystem.js","./SpriteCache":"src/SpriteCache.js","./ObjectPool":"src/ObjectPool.js","./Bullet":"src/Bullet.js","./BuildPreset":"src/BuildPreset.js","./BossRushMode":"src/BossRushMode.js","./StageSystem":"src/StageSystem.js","./DestinyShrine":"src/DestinyShrine.js","./SkillSystem":"src/SkillSystem.js","./MathLUT":"src/MathLUT.js","./TalentTree":"src/TalentTree.js","./Evolution":"src/Evolution.js","./scenes/SpeedRunScene":"src/scenes/SpeedRunScene.js"}],
+},{"./Input":"src/Input.js","./FusionGuidance":"src/FusionGuidance.js","./Pantheon":"src/Pantheon.js","./Relic":"src/Relic.js","./Player":"src/Player.js","./Enemy":"src/Enemy.js","./Weapons":"src/Weapons.js","./Gem":"src/Gem.js","./Boss":"src/Boss.js","./Pickup":"src/Pickup.js","./EventSystem":"src/EventSystem.js","./ParticleSystem":"src/ParticleSystem.js","./MapManager":"src/MapManager.js","./Renderer":"src/Renderer.js","./SFX":"src/SFX.js","./RunPresentation":"src/RunPresentation.js","./EventChoice":"src/EventChoice.js","./CurseSystem":"src/CurseSystem.js","./SynergySystem":"src/SynergySystem.js","./EventEnhancer":"src/EventEnhancer.js","./AchievementSystem":"src/AchievementSystem.js","./UpgradeSystem":"src/UpgradeSystem.js","./platform":"src/platform.js","./MetaSystem":"src/MetaSystem.js","./Character":"src/Character.js","./DailyChallenge":"src/DailyChallenge.js","./UIRenderer":"src/UIRenderer.js","./WeaponCombos":"src/WeaponCombos.js","./HUD":"src/HUD.js","./ComboSystem":"src/ComboSystem.js","./SpawnSystem":"src/SpawnSystem.js","./CollisionSystem":"src/CollisionSystem.js","./ChestSystem":"src/ChestSystem.js","./KillSystem":"src/KillSystem.js","./RenderSystem":"src/RenderSystem.js","./SpriteCache":"src/SpriteCache.js","./ObjectPool":"src/ObjectPool.js","./Bullet":"src/Bullet.js","./BuildPreset":"src/BuildPreset.js","./BossRushMode":"src/BossRushMode.js","./StageSystem":"src/StageSystem.js","./DestinyShrine":"src/DestinyShrine.js","./SkillSystem":"src/SkillSystem.js","./MathLUT":"src/MathLUT.js","./TalentTree":"src/TalentTree.js","./Evolution":"src/Evolution.js","./scenes/SpeedRunScene":"src/scenes/SpeedRunScene.js"}],
 "src/Gem.js":[function(require,module,exports){
 const { drawGem } = require('./Renderer');
 const { sfxGem, sfxGemChain } = require('./SFX');
@@ -14693,6 +14861,9 @@ module.exports = Player;
 const { EVOLUTION_RECIPES, UNION_RECIPES, getEvolutionProgress } = require('./Evolution');
 const { weapons } = require('./WeaponData');
 const { SYNERGY_RULES } = require('./SynergySystem');
+const { CHARACTERS } = require('./Character');
+const FG = require('./FusionGuidance');
+
 const RESONANCES = {
     flux: ['武器冷却缩减 +15 个百分点', '武器冷却缩减 +25 个百分点'],
     cryo: ['冻结时长 +15%', '冻结时长 +30%'],
@@ -14700,33 +14871,92 @@ const RESONANCES = {
     plasma: ['攻击范围 +12%', '攻击范围 +20%'],
     void: ['伤害加成 +10 个百分点', '每次击败恢复至多 2 生命'],
 };
+
+const FUSION_STARTER_GUIDE = Object.freeze([
+    { fusionId: 'ice_shard',    charId: 'cryomancer', patronId: 'moon',  style: '冻结与荆毒持续领域' },
+    { fusionId: 'plasma_arc',   charId: 'berserker',  patronId: 'ember', style: '大范围炽焰横扫' },
+    { fusionId: 'flux_bolt',    charId: 'tracer',     patronId: 'storm', style: '高频追踪与连雷爆发' },
+    { fusionId: 'chain_spark',  charId: 'gunner',     patronId: 'storm', style: '全屏连锁雷暴' },
+    { fusionId: 'chain_drill',  charId: 'walker',     patronId: 'forge', style: '近身护体绞杀' },
+    { fusionId: 'shadow_clone', charId: 'assassin',   patronId: 'night', style: '虚影齐射与奇点牵引' },
+]);
+
+function isRecipeCrafted(meta, recipe) {
+    const unlocked = meta?.data?.unlockedItems;
+    if (!Array.isArray(unlocked) || !recipe) return false;
+    return !!(recipe.resultName && unlocked.includes(recipe.resultName));
+}
+
 function progression(game) {
     const p = game.player || { weapons: [], passives: [] };
     const carried = p.weapons || [], counts = {};
     for (const w of carried) if (w.def?.element) counts[w.def.element] = (counts[w.def.element] || 0) + 1;
     const routes = [];
+    let evolvedDone = 0, evolvedTotal = 0, fusedDone = 0, fusedTotal = 0;
     for (const [isUnion, recipes] of [[false, EVOLUTION_RECIPES], [true, UNION_RECIPES]]) {
         for (const [id, recipe] of Object.entries(recipes)) {
             const primary = carried.find(w => w.id === id);
             const secondary = isUnion ? carried.find(w => w.id === recipe.requireWeapon) : null;
             const passive = !isUnion && (p.passives || []).some(item => item.id === recipe.requirePassive);
             const complete = isUnion ? carried.some(w => w.id === recipe.resultId) : !!primary?.evolved;
+            const everCrafted = complete || isRecipeCrafted(game.meta, recipe);
+            if (isUnion) { fusedTotal++; if (everCrafted) fusedDone++; }
+            else { evolvedTotal++; if (everCrafted) evolvedDone++; }
             const level = primary?.level || 0, max = weapons[id].maxLevel;
             const secondaryMax = isUnion ? weapons[recipe.requireWeapon].maxLevel : 0;
             const progress = getEvolutionProgress(id, isUnion, p, game);
             const materials = level >= max && (isUnion ? (secondary?.level || 0) >= secondaryMax : passive);
-            routes.push({ id, isUnion, recipe, complete, level, max, passive, secondaryLevel: secondary?.level || 0,
+            routes.push({ id, isUnion, recipe, complete, everCrafted, level, max, passive, secondaryLevel: secondary?.level || 0,
                 secondaryMax, relevant: !!primary || !!secondary, progress,
                 ready: !complete && materials && progress.unlocked });
         }
     }
-    return { routes, resonances: Object.entries(RESONANCES).map(([element, bonuses]) => ({
-        element, count: counts[element] || 0, tier: Math.min(3, (counts[element] || 0) >= 2 ? counts[element] : 0), bonuses,
-    })), reactions: SYNERGY_RULES.map(rule => ({ ...rule, available: rule.elements.every(el => counts[el] > 0) })) };
+    return {
+        routes,
+        collection: { evolvedDone, evolvedTotal, fusedDone, fusedTotal },
+        resonances: Object.entries(RESONANCES).map(([element, bonuses]) => ({
+            element, count: counts[element] || 0, tier: Math.min(3, (counts[element] || 0) >= 2 ? counts[element] : 0), bonuses,
+        })),
+        reactions: SYNERGY_RULES.map(rule => ({ ...rule, available: rule.elements.every(el => counts[el] > 0) })),
+    };
 }
-module.exports = { progression, RESONANCES, fusionPlan: require('./FusionGuidance').fusionPlan };
 
-},{"./Evolution":"src/Evolution.js","./WeaponData":"src/WeaponData.js","./SynergySystem":"src/SynergySystem.js","./FusionGuidance":"src/FusionGuidance.js"}],
+function suggestNextRun(game) {
+    const snap = progression(game);
+    const curChar = game.player?.characterId || '';
+    const uncrafted = snap.routes.filter(r => r.isUnion && !r.everCrafted);
+    const pool = uncrafted.length ? uncrafted : snap.routes.filter(r => r.isUnion);
+    if (!pool.length) return null;
+    // Prefer a fusion whose starter hero differs from the just-finished run
+    const ranked = pool.map(r => {
+        const guide = FUSION_STARTER_GUIDE.find(g => g.fusionId === r.id) || FUSION_STARTER_GUIDE[0];
+        const char = CHARACTERS[guide.charId];
+        const diffHero = guide.charId !== curChar ? 2 : 0;
+        const starterMatch = char && (char.startWeapon === r.id || char.startWeapon === r.recipe.requireWeapon) ? 1 : 0;
+        return { r, guide, score: diffHero + starterMatch };
+    }).sort((a, b) => b.score - a.score);
+    const pick = ranked[0];
+    return {
+        fusionId: pick.r.id,
+        resultId: pick.r.recipe.resultId,
+        requireWeapon: pick.r.recipe.requireWeapon,
+        charId: pick.guide.charId,
+        patronId: pick.guide.patronId,
+        style: pick.guide.style,
+        uncrafted: !pick.r.everCrafted,
+    };
+}
+
+module.exports = {
+    progression,
+    suggestNextRun,
+    RESONANCES,
+    fusionPlan: FG.fusionPlan,
+    feasibleFusions: FG.feasibleFusions,
+    setPreferredFusion: FG.setPreferredFusion,
+};
+
+},{"./Evolution":"src/Evolution.js","./WeaponData":"src/WeaponData.js","./SynergySystem":"src/SynergySystem.js","./Character":"src/Character.js","./FusionGuidance":"src/FusionGuidance.js"}],
 "src/Relic.js":[function(require,module,exports){
 // ─── 遗物系统 ──────────────────────────
 // 强力局内随机道具，改变玩法规则，每局最多 3 个
@@ -25546,6 +25776,8 @@ class UpgradeSystem {
 		this._initMetaCounts();
 		// 放逐列表（本局内排除的升级ID）
 		this.banishList = [];
+		// 玩家自选本局融合目标（仅影响下一次合法材料引导，不刷新当前手牌）
+		this.preferredFusionId = null;
 	}
 
 	_initMetaCounts() {
@@ -25760,7 +25992,8 @@ class UpgradeSystem {
 		}
 		// Keep one selectable path to a carried fusion: periodic guidance, and
         // protect the final free slot from being filled before its partner appears.
-        const ready = pool.find(o => o.type === 'evolve' && o.isUnion);
+        const ready = (plan && pool.find(o => o.type === 'evolve' && o.isUnion && o.weaponId === plan.id))
+            || pool.find(o => o.type === 'evolve' && o.isUnion);
         const guided = ready || (p.level >= 8 && (p.level % 4 === 0 || p.weapons.length === 5)
             ? pool.find(o => o.fusionRole === 'partner') || pool.find(o => o.fusionRole === 'temper') : null);
         if (guided && !selected.includes(guided)) {

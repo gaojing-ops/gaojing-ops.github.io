@@ -160,7 +160,32 @@ export function installWebHUD(runtime){
   rrect(ctx,x+12,y+height/2-17,34,34,8);ctx.fillStyle='#222e29';ctx.fill();
   art.drawIcon?.(ctx,'rune',x+15,y+height/2-14,28);ctx.fillStyle='#e7ece6';ctx.textAlign='left';lines.forEach((line,i)=>ctx.fillText(line,x+56,y+24+i*20));ctx.restore();
  };
+ const drawEventInvitation=(ctx,w)=>{
+  const pending=art.eventChoice?.getPending(game);
+  if(!pending){game._eventAcceptRect=null;game._eventDismissRect=null;return;}
+  const mobile=combatUILayout(w,game.height).narrow;
+  const bw=mobile?Math.min(286,w-16):296,bh=mobile?72:84;
+  const x=mobile?(w-bw)/2:(w-bw)/2,y=mobile?132:76;
+  ctx.save();card(ctx,x,y,bw,bh,true,12);
+  ctx.textAlign='left';ctx.font=`700 ${mobile?12:13}px ${SANS}`;ctx.fillStyle='#f0c97f';
+  ctx.fillText(`◆ ${pending.title} · 应战邀请`,x+12,y+20);
+  ctx.textAlign='right';ctx.font=`600 ${mobile?11:12}px ${NUM}`;ctx.fillStyle='#e7ece6';
+  ctx.fillText(`${Math.ceil(pending.timer)}秒`,x+bw-12,y+20);
+  ctx.textAlign='left';ctx.font=`500 ${mobile?10.5:11.5}px ${SANS}`;ctx.fillStyle='#a0ada5';
+  ctx.fillText(pending.summary,x+12,y+(mobile?36:40));
+  pillBar(ctx,x+12,y+(mobile?43:48),bw-24,3.5,pending.timer/Math.max(.1,pending.maxTimer),'#e3b664');
+  const btnY=y+(mobile?50:56),btnH=mobile?18:22,accW=mobile?92:108,disW=58;
+  const accRect={x:x+12,y:btnY,w:accW,h:btnH},disRect={x:x+12+accW+8,y:btnY,w:disW,h:btnH};
+  game._eventAcceptRect=accRect;game._eventDismissRect=disRect;
+  rrect(ctx,accRect.x,accRect.y,accRect.w,accRect.h,6);ctx.fillStyle='#e3b664';ctx.fill();
+  ctx.textAlign='center';ctx.font=`700 ${mobile?10.5:11.5}px ${SANS}`;ctx.fillStyle='#1a1408';
+  ctx.fillText(mobile?'应战':'F 应战',accRect.x+accRect.w/2,accRect.y+btnH-(mobile?4.5:6));
+  rrect(ctx,disRect.x,disRect.y,disRect.w,disRect.h,6);ctx.fillStyle='#222e29';ctx.fill();
+  ctx.fillStyle='#a0ada5';ctx.fillText('略过',disRect.x+disRect.w/2,disRect.y+btnH-(mobile?4.5:6));
+  ctx.restore();
+ };
  const drawCombatNotices=function(ctx,w){
+  drawEventInvitation(ctx,w);
   const lines=statusLines(ctx,w);if(!lines.length)return;
   const mobile=combatUILayout(w,game.height).narrow;
   if(mobile){ctx.save();ctx.font=`500 10.5px ${SANS}`;ctx.textAlign='left';card(ctx,8,106,w-16,22,false,8);ctx.fillStyle='#e7ece6';ctx.fillText(fit(ctx,lines.join(' · '),w-32),16,121);ctx.restore();return;}

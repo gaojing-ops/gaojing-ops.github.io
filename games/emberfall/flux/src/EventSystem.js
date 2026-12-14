@@ -3,6 +3,7 @@
 const { now: perfNow } = require('./platform');
 const { fastSin, fastCos } = require('./MathLUT');
 const SFX = require('./SFX');
+const EventChoice = require('./EventChoice');
 
 const EVENT_DEFS = [
 
@@ -541,6 +542,8 @@ class EventSystem {
 		if (pool.length === 0) return;
 
 		const event = pool[Math.floor(Math.random() * pool.length)];
+		// 标准五章远征第2章起，高风险事件(急潮之隙/万兽入林)转为8秒主动承接窗口
+		if (EventChoice.tryOffer(this.game, event)) return;
 		// 播放事件音效（正面/挑战用 sfxEvent，负面用 sfxCurse）
 		if (category === 'negative') SFX.sfxCurse();
 		else SFX.sfxEvent();

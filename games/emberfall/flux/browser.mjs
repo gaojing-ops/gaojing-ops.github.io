@@ -71,6 +71,11 @@ export function mountFlux(runtime,platform){
  function actionAt(x,y){if(game.isRunning){game._handleTouchInput(x,y,game.input);game.lastTouchState=game.input.active;} }
  canvas.addEventListener('pointerdown',event=>{
   if(event.button!==0)return;event.preventDefault();canvas.focus({preventScroll:true});const touch=position(event);
+  if(canPlay()&&runtime.art?.eventChoice?.getPending(game)){
+   const hit=r=>r&&touch.clientX>=r.x&&touch.clientX<=r.x+r.w&&touch.clientY>=r.y&&touch.clientY<=r.y+r.h;
+   if(hit(game._eventAcceptRect)){runtime.art.eventChoice.accept(game);return;}
+   if(hit(game._eventDismissRect)){runtime.art.eventChoice.dismiss(game);return;}
+  }
   if(primary!==null){
    // Keep the movement pointer while another finger presses dash or the active skill.
    if(game.isRunning&&!game.isPaused){const d=game.dashBtnRect,s=game.skillSystem;if(d&&Math.hypot(touch.clientX-d.cx,touch.clientY-d.cy)<=d.r+20){const v=game.input.getVector();game.player.dash(Math.hypot(v.x,v.y)>.1?Math.atan2(v.y,v.x):game.player.facingAngle);}else s?.onTouchEnd(touch.clientX,touch.clientY);}
@@ -88,6 +93,7 @@ export function mountFlux(runtime,platform){
   const key=event.key.toLowerCase();
   if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(key)&&canPlay()){event.preventDefault();keys.add(key);return;}
   if((key==='p'||key==='escape')&&!event.repeat&&game.isRunning){event.preventDefault();togglePause();return;}
+  if(key==='f'&&canPlay()&&!event.repeat&&runtime.art?.eventChoice?.getPending(game)){event.preventDefault();runtime.art.eventChoice.accept(game);return;}
   if((key===' '||key==='e')&&canPlay()){
    const active=document.activeElement;
    if(active&&active!==document.body&&active.closest?.('button,a')&&!active.closest?.('#camp-host,#folio-host,dialog'))active.blur?.();

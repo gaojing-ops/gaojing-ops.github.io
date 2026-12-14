@@ -18,6 +18,7 @@ const MapManager = require('./MapManager');
 const { drawDamageNumber } = require('./Renderer');
 const SFX = require('./SFX');
 const RunPresentation = require('./RunPresentation');
+const EventChoice = require('./EventChoice');
 const { applyCurses } = require('./CurseSystem');
 const { SynergySystem } = require('./SynergySystem');
 const { EventEnhancer } = require('./EventEnhancer');
@@ -1064,6 +1065,7 @@ class Game {
 		}
 		// 局内演出状态推进（在 Boss 压缩前捕获阶段变化与击杀破印）
 		RunPresentation.updatePresentation(this, dt);
+		EventChoice.update(this, dt);
 
 		// Boss 弹幕
 		for (const eb of this.enemyBullets) {

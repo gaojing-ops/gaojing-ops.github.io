@@ -152,9 +152,20 @@ export function createFolio(runtime,platform,hooks={}){
  }
  function buildGuide(relevantOnly){
   const snapshot=c.progression.progression(game);
+  const col=snapshot.collection;
+  const colSummary=col?stats([['已完成觉醒',`${col.evolvedDone} / ${col.evolvedTotal}`],['已完成融合',`${col.fusedDone} / ${col.fusedTotal}`]]):'';
+  const feasible=relevantOnly?(c.progression.feasibleFusions?.(game)||[]):[];
+  const prefId=game.upgradeSystem?.preferredFusionId||null;
   const routes=snapshot.routes.filter(r=>(!relevantOnly||r.relevant||r.complete)&&(!query||[routeCopy(r,c).name,routeCopy(r,c).ingredients].some(t=>t.includes(query))));
-  const routeCards=grid(routes.map(r=>{const copy=routeCopy(r,c);return card(copy.name,copy.ingredients,note(copy.progress)+note(copy.cost),'',badge(r.isUnion?'神兵融合':'武器觉醒')+badge(copy.status),icon(r.isUnion?r.recipe.resultId:r.id),r.ready?'is-owned':'');}).join('')||'<p class="folio-empty">当前行装没有可追寻的觉醒或融合配方，可在图鉴查阅全部路线。</p>');
-  return watchBanner('FOLLOW THE EMBER','从器物，到合鸣','先找缺少的材料，再把手中的火光炼成新的力量。')+
+  const routeCards=grid(routes.map(r=>{
+   const copy=routeCopy(r,c);
+   const craftBadge=r.complete?badge('当前已成型','is-synergy'):(r.everCrafted?badge('曾经成型'):badge('尚未成型'));
+   const isFeasible=relevantOnly&&r.isUnion&&feasible.some(f=>f.id===r.id);
+   const isPref=isFeasible&&prefId===r.id;
+   const targetBtn=isFeasible?button(isPref?'✓ 本局目标（点击改回自动）':'设为本局融合目标（下次馈赠生效）',()=>{c.progression.setPreferredFusion?.(game,isPref?null:r.id);message=isPref?'已恢复自动融合规划。':`已锁定「${copy.name}」为本局融合目标，下次馈赠起生效。`;},false,isPref?'primary':''):'';
+   return card(copy.name,copy.ingredients,note(copy.progress)+note(copy.cost),targetBtn,badge(r.isUnion?'神兵融合':'武器觉醒')+craftBadge+badge(copy.status),icon(r.isUnion?r.recipe.resultId:r.id),r.ready||isPref?'is-owned':'');
+  }).join('')||'<p class="folio-empty">当前行装没有可追寻的觉醒或融合配方，可在图鉴查阅全部路线。</p>');
+  return watchBanner('FOLLOW THE EMBER','从器物，到合鸣','先找缺少的材料，再把手中的火光炼成新的力量。')+colSummary+
    `<h3>觉醒与融合之途</h3>`+note('升级与章间馈赠可提升武器等级。觉醒之石解锁试炼条件后，仍需满足材料与等级要求；已就绪的配方可在强化中出现，十分钟后的宝箱也有机会提供。')+routeCards+
    `<details class="folio-preview"><summary>同系共鸣 · 查阅当前件数与加成</summary>`+grid(snapshot.resonances.map(r=>card(ELEMENT_NAMES[r.element],`两件：${r.bonuses[0]}。三件：${r.bonuses[1]}。`,note(`当前 ${r.count} 件 · ${r.tier?r.tier+' 件共鸣已生效':'尚未共鸣'}；三件效果替代两件效果，遵守属性上限。`),'',badge('同系共鸣'),icon('ring'))).join(''))+`</details>`+
    `<details class="folio-preview"><summary>异系协同 · 查阅七种触发方式</summary>`+note('需要先施加冻结或中毒，再用另一元素命中。仅携带两种元素不会自动触发。')+
@@ -178,7 +189,13 @@ export function createFolio(runtime,platform,hooks={}){
   let body=header(scene.chestMode?'A GIFT IN THE ASHES':'LET THE EMBER GROW',scene.chestMode?'余烬中的馈赠':scene.banishMode?'舍去一条命途':'让火光再盛一分',scene.banishMode?'选中的强化将不再出现在本次远征中。':'长夜暂歇。选一份力量，再踏入林间。',false);
   body+=miniLoadout(game.player);
   const planned=c.progression.fusionPlan(game);
-  if(planned){const r=c.progression.progression(game).routes.find(r=>r.isUnion&&r.id===planned.id),copy=routeCopy(r,c);body+=note(`融合之途 · ${copy.name}：${copy.ingredients}；${copy.progress}。两件满级且试炼达成后，等待融合馈赠；觉醒不消耗融合资格。`);}
+  const feasible=c.progression.feasibleFusions?.(game)||[];
+  if(planned){
+   const r=c.progression.progression(game).routes.find(r=>r.isUnion&&r.id===planned.id),copy=routeCopy(r,c);
+   const prefId=game.upgradeSystem?.preferredFusionId||null;
+   const switcher=feasible.length>1?`<div class="folio-actions" style="margin:6px 0 12px">${feasible.map(f=>{const fc=entry('weapons',f.recipe.resultId,c.weapons[f.recipe.resultId]);const active=planned.id===f.id;return button((active?'◆ ':'')+fc.name,()=>c.progression.setPreferredFusion?.(game,f.id),false,active?'primary':'');}).join('')}${prefId?button('恢复自动',()=>c.progression.setPreferredFusion?.(game,null),false,'quiet'):''}</div>`:'';
+   body+=note(`融合之途 · ${copy.name}${prefId?'（已自选 · 下次馈赠起生效）':''}：${copy.ingredients}；${copy.progress}。两件满级且试炼达成后，等待融合馈赠；觉醒不消耗融合资格。`)+switcher;
+  }
   else if(game.player.weapons.length>=6)body+=note('六格武器已满。若没有配对材料，本局暂时无法融合；可在暂停「流派之途」核对，下一局提前留一格给搭档。');
   body+=`<div class="folio-choice-label"><span>01 / 选择馈赠</span><span>按键 1–${scene.options.length} 快捷选择 · THE EMBER’S GIFT</span></div>`;
   body+=grid(scene.options.map((option,i)=>{const copy=optionCopy(option,c,game);const tier=scene.banishMode?'is-banish':(option.type==='evolve'||option.type==='chest_evolution'||option.rarity==='legendary')?'is-legendary':option.type==='blessing'?'is-blessing':option.rarity==='epic'?'is-epic':option.rarity==='rare'?'is-rare':'';return card(copy.name,copy.desc,copy.detail?note(copy.detail):'',button(scene.banishMode?'放逐此项':`选择 ${i+1} ↗`,()=>chooseUpgrade(scene,option)),badge(copy.tag)+badge(({rare:'稀有',epic:'史诗',legendary:'传说'})[option.rarity]||'')+synergyTag(option,copy),icon(option.isUnion||option._isUnion?(option.recipe||c.unions?.[option.weaponId||option._weaponId])?.resultId:option.type==='blessing'?'god_'+option.deity:option.type==='heal'?'heart':option.type==='chest_gold'?'coin':option.type==='chest_heal'?'heart':option.id),`is-choice ${tier}`.trim());}).join(''));
@@ -239,7 +256,16 @@ export function createFolio(runtime,platform,hooks={}){
   const chips=meta.data?.chips||0;
   return c.meta.some(def=>meta.getLevel(def.id)<def.maxLevel&&chips>=meta.getCost(def));
  }
- function result(scene){const d=scene.data||{},speed=!!d.speedRun;return header('UNTIL THE NEXT WATCH',speed?'疾行已成，灯火正盛。':d.endlessMode?'长夜仍有回声':d.victory?'黎明，终于到了。':'灯火暂歇，归途尚在。',speed?`已达成击败 ${c.speed.KILL_TARGET} 名敌人的疾行目标。本次成绩已记入疾行旧卷。`:d.victory?'你把火光带过了整片长夜。':'把余烬带回营地，下一次再走得远一些。',false)+watchBanner(d.victory?'DAWN HAS COME':'THE FIRE WILL RETURN',c.characters[game.player?.characterId]?.name||'守夜者',`带回 ${fmt(d.chips)} 枚余烬 · 每一次归来，都为下次点灯。`,portrait('hero',game.player?.characterId||'tracer'))+resultHighlights(d)+stats([[speed?'疾行用时':'守夜时长',d.time||'00:00'],['击败敌人',fmt(d.kills)],['最终阶位',d.level||1],['最高连击',d.highestCombo||0],['造成伤害',fmt(d.totalDamage)],['恢复生命',fmt(d.totalHealed)],['拾得经验',fmt(d.totalXp)],['带回余烬',`+${fmt(d.chips)}`]])+resultMvp()+loadout(d.weapons||[])+divineRecord()+((d.newAchievements||[]).length?note('新刻痕：'+d.newAchievements.map(a=>entry('achievements',a.id,a).name).join('、')):'')+`<div class="folio-actions">${button('再赴长夜 ↗',()=>hooks.restart?hooks.restart():sm.switchTo('charSelect'),false,'primary')}${speed?button('查阅疾行纪录 ↗',()=>sm.switchTo('speedRun')):''}${d.victory&&!d.endlessMode&&!speed?button('继续无尽守夜',()=>game.enterEndlessMode()):''}${button(canAffordMeta()?'前往余烬之庭 · 可强化':'前往余烬之庭',()=>sm.switchTo('shop'))}${button('返回营地',()=>sm.switchTo('title'))}${button('分享归途',()=>platform.api.shareAppMessage({title:`长夜余烬 · 守夜 ${d.time||'00:00'}，击败 ${d.kills||0} 名敌人。`}))}</div>`;}
+ function nextRunSuggestion(){
+  const sug=c.progression?.suggestNextRun?.(game);if(!sug)return '';
+  const hero=c.characters?.[sug.charId],god=c.pantheon?.DEITIES?.[sug.patronId];
+  const resName=entry('weapons',sug.resultId,c.weapons[sug.resultId]).name;
+  const partnerName=entry('weapons',sug.requireWeapon,c.weapons[sug.requireWeapon]).name;
+  const title=`下一局尝试 · ${resName}`;
+  const desc=`${hero?.name||'守夜者'}${god?` ＋ ${god.name}`:''} · 寻找「${partnerName}」，体验${sug.style}。点击仅预填营地选择与融合目标，开局仍使用正常起手行装。`;
+  return card(title,desc,'',button('准备这套行装 ↗',()=>{game._campPreset={charId:sug.charId,patronId:sug.patronId,fusionId:sug.fusionId,label:resName};sm.switchTo('title');},false,'primary'),badge(sug.uncrafted?'尚未成型':'换一种打法','is-synergy'),icon(sug.resultId));
+ }
+ function result(scene){const d=scene.data||{},speed=!!d.speedRun;return header('UNTIL THE NEXT WATCH',speed?'疾行已成，灯火正盛。':d.endlessMode?'长夜仍有回声':d.victory?'黎明，终于到了。':'灯火暂歇，归途尚在。',speed?`已达成击败 ${c.speed.KILL_TARGET} 名敌人的疾行目标。本次成绩已记入疾行旧卷。`:d.victory?'你把火光带过了整片长夜。':'把余烬带回营地，下一次再走得远一些。',false)+watchBanner(d.victory?'DAWN HAS COME':'THE FIRE WILL RETURN',c.characters[game.player?.characterId]?.name||'守夜者',`带回 ${fmt(d.chips)} 枚余烬 · 每一次归来，都为下次点灯。`,portrait('hero',game.player?.characterId||'tracer'))+resultHighlights(d)+stats([[speed?'疾行用时':'守夜时长',d.time||'00:00'],['击败敌人',fmt(d.kills)],['最终阶位',d.level||1],['最高连击',d.highestCombo||0],['造成伤害',fmt(d.totalDamage)],['恢复生命',fmt(d.totalHealed)],['拾得经验',fmt(d.totalXp)],['带回余烬',`+${fmt(d.chips)}`]])+resultMvp()+loadout(d.weapons||[])+nextRunSuggestion()+divineRecord()+((d.newAchievements||[]).length?note('新刻痕：'+d.newAchievements.map(a=>entry('achievements',a.id,a).name).join('、')):'')+`<div class="folio-actions">${button('再赴长夜 ↗',()=>hooks.restart?hooks.restart():sm.switchTo('charSelect'),false,'primary')}${speed?button('查阅疾行纪录 ↗',()=>sm.switchTo('speedRun')):''}${d.victory&&!d.endlessMode&&!speed?button('继续无尽守夜',()=>game.enterEndlessMode()):''}${button(canAffordMeta()?'前往余烬之庭 · 可强化':'前往余烬之庭',()=>sm.switchTo('shop'))}${button('返回营地',()=>sm.switchTo('title'))}${button('分享归途',()=>platform.api.shareAppMessage({title:`长夜余烬 · 守夜 ${d.time||'00:00'}，击败 ${d.kills||0} 名敌人。`}))}</div>`;}
  function rewards(mode){const stage=mode==='stage',system=stage?game.stageSystem:game.bossRushMode,recap=stage?art.runPresentation?.getPresentation(game)?.lastChapterRecap:'';return header('A MOMENT BEFORE THE ROAD','拾一簇新火，再向前。',stage?'这一章已走过。选一份赐福，迎接下一段长夜。':'强敌已退。带上一份赐福，准备下一场交锋。',false)+(recap?note(recap):'')+(game.player.canHeal?'':note('禁疗中，恢复生命的效果无效；生命上限加成仍可生效。'))+grid(system.rewardOptions.map((r,i)=>card(text(r.name),text(r.desc),'',button(`收下赐福 ${i+1} ↗`,()=>stage?system.applyReward(i):system.selectReward(i)),badge(`馈赠 ${i+1}`),icon(rewardIcon(r)),'is-choice')).join(''));}
  function bossResult(){const b=game.bossRushMode;return header('THE LAST CHALLENGER',b.state==='complete'?'十道敌影，尽归长夜。':'此番止步，来日再战。','首领连战的这一页，已写入你的旧卷。',false)+divineRecord()+stats([['完成波数',`${b.currentWave} / 10`],['总用时',time(b.totalTime)],['获得余烬',b.finalChips||0],['评价',b.finalRank||'—']])+button('返回营地 ↗',()=>{game.input.clearInterceptor();game.bossRushMode=null;game.isRunning=false;sm.switchTo('title');},false,'primary');}
  function builds(scene){return header('PACK FOR THE LONG NIGHT','沿用一套行装','把熟悉的器物带在身边，再出发。')+grid(c.builds.PRESET_BUILDS.map(def=>{const copy=entry('builds',def.id,def),unlocked=def.isCustom||c.builds.BuildPreset._checkUnlock(def.unlockCondition,game.meta),loaded=c.builds.BuildPreset.loadCustomBuild(def.id,game.meta);return card(copy.name,copy.desc,note((loaded.startWeapons||[]).map(id=>entry('weapons',id,c.weapons[id]).name).join(' · ')),button(unlocked?'携此启程 ↗':text(c.builds.BuildPreset.getUnlockConditionText(def,game.meta)),()=>scene._handleCardTap(def),!unlocked));}).join(''));}
@@ -275,7 +301,7 @@ export function createFolio(runtime,platform,hooks={}){
    const name=campVisible?'':mode();active=!!name;root.hidden=!active;canvas.parentElement.hidden=active;document.getElementById('game-shell').classList.toggle('has-folio',active);
    if(!active){if(previous&&sm.currentSceneName==='playing'&&game.isRunning&&!campVisible){const shell=document.getElementById('game-shell');if(shell&&(shell.getBoundingClientRect?.().top??0)<0)shell.scrollIntoView?.({block:'start',behavior:'instant'});}key='';previous='';return false;}
    const entering=previous!==name;if(entering){tab='';query='';message='';previous=name;}
-   const scene=sm.currentScene,signature=JSON.stringify([name,tab,query,game.autoUpgrade,game.autoPlay,SFX.isMuted,game.qualityLevel,game.autoQuality,scene?.options,scene?.banishMode,game.meta?.data,game.bossRushMode?.state,game.stageSystem?.state,scene?.data]);
+   const scene=sm.currentScene,signature=JSON.stringify([name,tab,query,game.autoUpgrade,game.autoPlay,SFX.isMuted,game.qualityLevel,game.autoQuality,game.upgradeSystem?.preferredFusionId,scene?.options,scene?.banishMode,game.meta?.data,game.bossRushMode?.state,game.stageSystem?.state,scene?.data]);
    if(signature!==key){
     const focus=root.contains(document.activeElement)&&document.activeElement?.matches?.('[data-search]');const caret=focus?document.activeElement.selectionStart:null;
     const top=root.scrollTop;render(name);root.scrollTop=top;key=signature;if(entering)document.getElementById('game-shell')?.scrollIntoView?.({block:'start',behavior:'instant'});
