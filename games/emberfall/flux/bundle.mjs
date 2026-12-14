@@ -8350,23 +8350,33 @@ function model(sheet,id,pose){
  if(sheet==='heroes')hero(c,id,pose);else monster(c,sheet==='bosses'?BOSSES[id]:MONSTERS[id],pose,sheet==='bosses');
  cache.set(key,canvas);return canvas;
 }
-function sprite(c,sheet,id,x,y,extent,flip,pose,bob=0,flash=false,alpha=1){
- const image=model(sheet,id,pose);c.save();c.translate(x,y+bob);if(flip)c.scale(-1,1);c.globalAlpha*=alpha;if(flash)c.filter='brightness(1.6)';
+function sprite(c,sheet,id,x,y,extent,flip,pose,bob=0,flash=false,alpha=1,sx=1,sy=1,tilt=0){
+ const image=model(sheet,id,pose);c.save();c.translate(x,y+bob);if(tilt)c.rotate(tilt);if(flip)c.scale(-sx,sy);else if(sx!==1||sy!==1)c.scale(sx,sy);c.globalAlpha*=alpha;if(flash)c.filter='brightness(1.6)';
  c.drawImage(image,-extent*.64,-extent*1.01,extent*1.28,extent*1.28);c.restore();return true;
 }
 function shadow(c,x,y,r,alpha=1){c.save();c.globalAlpha*=alpha;oval(c,x,y+r*.85,r*1.05,r*.36,P.shadow);c.restore();}
 function drawHero(c,id,x,y,radius,angle=0,moving=false,time=0,alpha=1){
  if(!HEROES[id])return false;shadow(c,x,y,radius,alpha);
- const extent=radius*3.45,bob=moving?Math.sin(time*11)*1:0;
- sprite(c,'heroes',id,x,y+radius*.8,extent,Math.cos(angle)<0,moving?Math.floor(time*8)%2:0,bob,false,alpha);
- c.save();c.globalAlpha*=alpha*.95;c.strokeStyle=P.light;c.lineWidth=2;c.beginPath();c.ellipse(x,y+radius*.85,radius*.94,radius*.32,0,0,TAU);c.stroke();c.restore();return true;
+ const extent=radius*3.45,breath=Math.sin(time*3.2)*.024;
+ const bob=moving?Math.sin(time*11)*1.6:0,tilt=moving?Math.sin(time*11)*.042:0;
+ const sx=moving?1:(1-breath*.6),sy=moving?(1+Math.abs(Math.sin(time*11))*.03):(1+breath);
+ sprite(c,'heroes',id,x,y+radius*.8,extent,Math.cos(angle)<0,moving?Math.floor(time*8)%2:0,bob,false,alpha,sx,sy,tilt);
+ c.save();c.globalAlpha*=alpha*(.82+.15*Math.sin(time*4));c.strokeStyle=P.light;c.lineWidth=2;c.beginPath();c.ellipse(x,y+radius*.85,radius*.94,radius*.32,0,0,TAU);c.stroke();c.restore();return true;
 }
 function drawPortrait(c,id,x,y,size){if(!HEROES[id])return false;const image=model('heroes',id,0),w=size*148/165,f=image.width/192;c.drawImage(image,22*f,16*f,148*f,165*f,x+(size-w)/2,y,w,size);return true;}
 function drawMonster(c,e){
- if(!MONSTERS[e.type])return false;const time=e.game.time||0;shadow(c,e.x,e.y,e.radius);
- return sprite(c,'monsters',e.type,e.x,e.y+e.radius*.8,e.radius*3.1,e.game.player.x<e.x,Math.floor(time*6+e.x*.1)&1,Math.sin(time*5+e.x*.1)*.65,e.flashTimer>0);
+ if(!MONSTERS[e.type])return false;const time=e.game.time||0,hit=e.flashTimer>0;shadow(c,e.x,e.y,e.radius);
+ const phase=time*5.5+e.x*.08,bob=Math.sin(phase)*1.05,tilt=hit?0:Math.sin(phase)*.042;
+ const sx=hit?1.13:1,sy=hit?.88:1;
+ return sprite(c,'monsters',e.type,e.x,e.y+e.radius*.8,e.radius*3.1,e.game.player.x<e.x,Math.floor(time*6+e.x*.1)&1,bob,hit,1,sx,sy,tilt);
 }
-function drawBoss(c,b){const index=Math.max(0,Math.min(BOSSES.length-1,b.artIndex||0));shadow(c,b.x,b.y,b.radius);return sprite(c,'bosses',index,b.x,b.y+b.radius*.85,b.radius*3.1,b.game.player.x<b.x,Math.floor((b.game.time||0)*2)%2,Math.sin((b.game.time||0)*2)*1,b.flashTimer>0);}
+function drawBoss(c,b){
+ const index=Math.max(0,Math.min(BOSSES.length-1,b.artIndex||0)),time=b.game.time||0,hit=b.flashTimer>0;
+ shadow(c,b.x,b.y,b.radius);
+ const breath=Math.sin(time*2.2)*.032;
+ const sx=hit?1.10:(1-breath*.5),sy=hit?.91:(1+breath);
+ return sprite(c,'bosses',index,b.x,b.y+b.radius*.85,b.radius*3.1,b.game.player.x<b.x,Math.floor(time*2)%2,Math.sin(time*2)*1.2,hit,1,sx,sy,0);
+}
 const ICON_KEYS={
  flux_bolt:'lantern',chain_spark:'lightning',pulse_ring:'ring',radiation_field:'rune',soul_drain:'soul',shadow_clone:'mask',plasma_arc:'blade',napalm:'flask',rocket_swarm:'flame',ice_shard:'crystal',glacial_nova:'snow',frozen_orb:'orb',toxin_spray:'leaf',acid_pool:'flask',venom_sting:'thorn',boomerang:'boomerang',chain_drill:'saw',holy_water:'flask',phase_blade:'sword',gravity_cannon:'orb',nano_swarm:'moth',
  overclocker:'hourglass',nano_repair:'leaf',energy_amp:'candle',spinach:'heart',bracer:'arrow',duplicator:'feather',armor:'shield',wings:'feather',attractorb:'bell',cryo_core:'crystal',frost_armor:'shield',chill_aura:'snow',toxic_sac:'flask',corrosion:'thorn',plague_spread:'leaf',lucky_shot:'coin',void_core:'orb',shadow_step:'mask',soul_harvest:'soul',thermal_core:'flame',explosive_rounds:'flame',overheat:'flame',xp_magnet:'book',critical_eye:'eye',second_wind:'heart',hunter_instinct:'arrow',
@@ -11093,6 +11103,8 @@ class Gem {
     }
 
     draw(ctx) {
+        const t = (this.game && this.game.time) || 0;
+        const bob = this.collecting ? 0 : Math.sin(t * 4.5 + this.x * 0.08) * 1.8;
         // 磁吸拖尾
         if (this.collecting) {
             ctx.globalAlpha = 0.3;
@@ -11102,7 +11114,7 @@ class Gem {
             ctx.fill();
             ctx.globalAlpha = 1;
         }
-        drawGem(ctx, this.x, this.y, this.radius);
+        drawGem(ctx, this.x, this.y + bob, this.radius);
     }
 }
 
@@ -14107,7 +14119,22 @@ class Pickup {
     }
 
     draw(ctx) {
-        drawPickup(ctx, this.x, this.y, this.type, this.active ? 1 : 0);
+        if (!this.active) return;
+        const t = (this.game && this.game.time) || 0;
+        const pulse = 0.5 + 0.5 * Math.sin(t * 4.2 + this.x * 0.05);
+        const bob = this.type === 'grass' || this.type === 'trap' ? 0 : Math.sin(t * 3.8 + this.x * 0.06) * 2.2;
+        if (['chest', 'evolution_core', 'potion', 'magnet', 'bomb', 'weapon_altar', 'merchant'].includes(this.type)) {
+            const haloCol = this.type === 'potion' ? '#8fc48a' : (this.type === 'magnet' ? '#88ddff' : (this.type === 'bomb' ? '#ed8669' : '#f0c97f'));
+            ctx.save();
+            ctx.globalAlpha = 0.22 + pulse * 0.26;
+            ctx.strokeStyle = haloCol;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.ellipse(this.x, this.y + 8, 16 + pulse * 4, 6 + pulse * 1.5, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+        drawPickup(ctx, this.x, this.y + bob, this.type, 1);
     }
 }
 

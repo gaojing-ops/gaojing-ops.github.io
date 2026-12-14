@@ -328,7 +328,22 @@ class Pickup {
     }
 
     draw(ctx) {
-        drawPickup(ctx, this.x, this.y, this.type, this.active ? 1 : 0);
+        if (!this.active) return;
+        const t = (this.game && this.game.time) || 0;
+        const pulse = 0.5 + 0.5 * Math.sin(t * 4.2 + this.x * 0.05);
+        const bob = this.type === 'grass' || this.type === 'trap' ? 0 : Math.sin(t * 3.8 + this.x * 0.06) * 2.2;
+        if (['chest', 'evolution_core', 'potion', 'magnet', 'bomb', 'weapon_altar', 'merchant'].includes(this.type)) {
+            const haloCol = this.type === 'potion' ? '#8fc48a' : (this.type === 'magnet' ? '#88ddff' : (this.type === 'bomb' ? '#ed8669' : '#f0c97f'));
+            ctx.save();
+            ctx.globalAlpha = 0.22 + pulse * 0.26;
+            ctx.strokeStyle = haloCol;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.ellipse(this.x, this.y + 8, 16 + pulse * 4, 6 + pulse * 1.5, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+        drawPickup(ctx, this.x, this.y + bob, this.type, 1);
     }
 }
 

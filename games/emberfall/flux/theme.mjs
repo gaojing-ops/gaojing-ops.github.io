@@ -117,8 +117,19 @@ export function installWebHUD(runtime){
  const outlined=(ctx,value,x,y,color='#f0c97f')=>{ctx.lineWidth=3;ctx.strokeStyle='#0a100e';ctx.lineJoin='round';ctx.strokeText(value,x,y);ctx.fillStyle=color;ctx.fillText(value,x,y);};
  const fit=(ctx,value,width)=>{let v=text(value);while(v.length&&ctx.measureText(v).width>width)v=v.slice(0,-1);return v===text(value)?v:v.slice(0,-1)+'…';};
  const mobileToast=(ctx,value,w,y)=>{const bw=Math.min(360,w-130);ctx.save();card(ctx,8,y,bw,28,true,8);ctx.font=`600 11px ${SANS}`;ctx.textAlign='left';ctx.fillStyle='#f0c97f';ctx.fillText(fit(ctx,value,bw-16),16,y+18);ctx.restore();};
- const control=(ctx,key,layout,label,cooldown,maxCooldown)=>{
-  const {cx,cy,r}=layout,ready=cooldown<=0;
+ const readyPulse={dash:{wasCd:false,t:-1},skill:{wasCd:false,t:-1}};
+ const control=(ctx,key,layout,label,cooldown,maxCooldown,pulseKey='')=>{
+  const {cx,cy,r}=layout,ready=cooldown<=0,now=game.time||0;
+  if(pulseKey&&readyPulse[pulseKey]){
+   const rpS=readyPulse[pulseKey];
+   if(cooldown>0)rpS.wasCd=true;
+   else if(rpS.wasCd){rpS.wasCd=false;rpS.t=now;}
+   if(rpS.t>=0&&now-rpS.t<.32){
+    const u=(now-rpS.t)/.32;
+    ctx.save();ctx.globalAlpha=(1-u)*.7;ctx.strokeStyle='#f4dfa0';ctx.lineWidth=2.4*(1-u*.5);
+    rrect(ctx,cx-r-u*10,cy-r-u*10,(r+u*10)*2,(r+u*10)*2,14+u*6);ctx.stroke();ctx.restore();
+   }
+  }
   ctx.save();card(ctx,cx-r,cy-r,r*2,r*2,ready,14);
   rrect(ctx,cx-r+5,cy-r+5,r*2-10,r*2-18,10);ctx.fillStyle=ready?'#1f2b26':'#0f1613';ctx.fill();
   ctx.globalAlpha=ready?1:.4;art.drawIcon?.(ctx,key,cx-20,cy-24,40);ctx.globalAlpha=1;
@@ -195,13 +206,17 @@ export function installWebHUD(runtime){
  if(game.achievements)game.achievements.draw=drawAchievementToast;
  if(game.eventSystem)game.eventSystem.draw=drawEventBanner;
  if(game.eventEnhancer)game.eventEnhancer.draw=drawCombatNotices;
- let hudHpLag=1,hudHpLagTime=0;
+ let hudHpLag=1,hudHpLagTime=0,hudLastLevel=1,hudLevelGlowUntil=-1;
  game._drawHUD=function(){
   const ctx=this.ctx,p=this.player,layout=combatUILayout(this.width,this.height),box=layout.health;
   const hpNow=Math.max(0,Math.min(1,p.hp/p.maxHp)),tNow=this.time||0;
   if(tNow<hudHpLagTime||hpNow>=hudHpLag){hudHpLag=hpNow;}
   else{const dt=Math.max(0,Math.min(.1,tNow-hudHpLagTime));hudHpLag=Math.max(hpNow,hudHpLag-dt*.38);}
+  if(tNow<hudHpLagTime){hudLastLevel=p.level||1;hudLevelGlowUntil=-1;}
+  else if((p.level||1)>hudLastLevel){hudLastLevel=p.level||1;hudLevelGlowUntil=tNow+.45;}
   hudHpLagTime=tNow;
+  const lvlGlow=hudLevelGlowUntil>tNow?Math.max(0,(hudLevelGlowUntil-tNow)/.45):0;
+  const lowPulse=hpNow>0&&hpNow<.25?(.45+.45*Math.sin(tNow*7)):0;
   if(layout.narrow){
    const hp=hpNow,low=hp<.3,left=box.x+10,right=box.x+box.w-10,bw=box.w-20;
    ctx.save();card(ctx,box.x,box.y,box.w,box.h,false,10);ctx.textAlign='left';ctx.font=`600 12px ${SANS}`;ctx.fillStyle='#e7ece6';ctx.fillText(catalogs.characters[p.characterId]?.name||'守夜者',left,box.y+16);
@@ -223,7 +238,9 @@ export function installWebHUD(runtime){
    ctx.restore();this._drawDashButton(ctx);return;
   }
   const barX=box.x+66,barW=box.w-78,right=box.x+box.w-12,hp=hpNow,low=hp<.3;
-  ctx.save();card(ctx,box.x,box.y,box.w,box.h,false,12);
+  ctx.save();card(ctx,box.x,box.y,box.w,box.h,lvlGlow>0,12);
+  if(lowPulse>0){ctx.save();ctx.globalAlpha=lowPulse*.85;ctx.strokeStyle='#d64f42';ctx.lineWidth=2;rrect(ctx,box.x,box.y,box.w,box.h,12);ctx.stroke();ctx.restore();}
+  else if(lvlGlow>0){ctx.save();ctx.globalAlpha=lvlGlow*.9;ctx.strokeStyle='#f4dfa0';ctx.lineWidth=2;rrect(ctx,box.x,box.y,box.w,box.h,12);ctx.stroke();ctx.restore();}
   rrect(ctx,box.x+10,box.y+12,48,48,10);ctx.fillStyle='#1f2b26';ctx.fill();
   art.drawPortrait(ctx,p.characterId,box.x+7,box.y+10,54);
   ctx.textAlign='left';ctx.font=`600 15px ${SANS}`;ctx.fillStyle='#e7ece6';ctx.fillText(catalogs.characters[p.characterId]?.name||'守夜者',barX,box.y+25);
@@ -348,7 +365,7 @@ export function installWebHUD(runtime){
  };
  game._drawDashButton=function(ctx){
   const layout=combatUILayout(this.width,this.height).dash,{cx,cy,r}=layout;this.dashBtnRect={x:cx-r,y:cy-r,w:r*2,h:r*2,cx,cy,r};
-  control(ctx,'feather',layout,'闪避',this.player.dashCooldown,this.player.dashMaxCooldown);
+  control(ctx,'feather',layout,'闪避',this.player.dashCooldown,this.player.dashMaxCooldown,'dash');
  };
  game._drawComboDisplay=function(ctx,dt){
   if(combatUILayout(this.width,this.height).narrow){if(this._comboBreakDisplay?.timer>0)this._comboBreakDisplay.timer=Math.max(0,this._comboBreakDisplay.timer-dt);return;}
@@ -406,7 +423,7 @@ export function installWebHUD(runtime){
    this.skillSystem._webThemed=true;
    this.skillSystem.draw=function(ctx,w,h){
     if(!this.skillDef)return;const layout=combatUILayout(w,h).skill,{cx,cy,r}=layout;this.btnRect={x:cx-r,y:cy-r,w:r*2,h:r*2};
-    control(ctx,'skill_'+game.player.characterId,layout,'咏誓',this.cooldown,this.maxCooldown);
+    control(ctx,'skill_'+game.player.characterId,layout,'咏誓',this.cooldown,this.maxCooldown,'skill');
    };
   }
   if(this.stageSystem&&!this.stageSystem._webArt){

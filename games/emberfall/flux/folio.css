@@ -60,8 +60,18 @@
 .folio-card-meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;min-height:18px}
 .folio-badge{font-size:11px;line-height:1.5;font-weight:500;color:var(--muted);background:var(--surface-3);border-radius:999px;padding:1px 9px}
 .folio-badge.is-synergy{color:var(--accent-hi);background:#e3b66424;border:1px solid #e3b66455;font-weight:600}
-.folio-card.is-choice{cursor:pointer}
-.folio-card.is-choice:hover{transform:translateY(-1px)}
+@keyframes folioIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes cardDeal{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.web-folio:not([hidden]){animation:folioIn .18s cubic-bezier(.22,1,.36,1)}
+.folio-card.is-choice{cursor:pointer;animation:cardDeal .22s cubic-bezier(.22,1,.36,1) backwards}
+.folio-grid>.folio-card.is-choice:nth-child(2){animation-delay:45ms}
+.folio-grid>.folio-card.is-choice:nth-child(3){animation-delay:90ms}
+.folio-grid>.folio-card.is-choice:nth-child(4){animation-delay:135ms}
+.folio-grid>.folio-card.is-choice:nth-child(5){animation-delay:180ms}
+.folio-card.is-choice:hover{transform:translateY(-2px);box-shadow:0 8px 20px #00000038}
+.folio-card.is-legendary:before,.folio-card.is-blessing:before{content:"";position:absolute;top:0;left:16px;right:16px;height:2px;border-radius:0 0 2px 2px;background:linear-gradient(90deg,transparent,var(--accent-hi),transparent);opacity:.8}
+.folio-card.is-blessing:before{background:linear-gradient(90deg,transparent,#f0c3a0,transparent)}
+@media(prefers-reduced-motion:reduce){.web-folio:not([hidden]),.folio-card.is-choice{animation:none!important}}
 .folio-mini-loadout{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px;margin:0 0 14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);font-size:12px;color:var(--muted)}
 .folio-mini-chips{display:flex;flex-wrap:wrap;gap:6px}
 .folio-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;background:var(--surface-3);color:var(--text);font-size:11.5px;font-weight:500}

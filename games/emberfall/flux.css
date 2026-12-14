@@ -72,7 +72,9 @@ h1,h2,h3,.brand,.hero-card strong,.primary-button{font-family:var(--font-sans);f
 .camp-eyebrow{display:inline-block;font-size:12px;font-weight:600;letter-spacing:3px;color:var(--accent);margin:0 0 14px;padding:4px 12px;border-radius:999px;background:#0e1412b3;border:1px solid var(--accent-line)}
 .camp-copy h2{font-size:44px;font-weight:700;letter-spacing:1px;color:#fff;margin:0 0 14px;text-shadow:0 2px 18px #000a}
 .camp-description{line-height:1.8;font-size:16px;color:#d7ded8;text-shadow:0 1px 10px #000c;margin:0 0 28px;max-width:460px}
-.primary-button{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-width:220px;min-height:52px;padding:12px 28px;background:var(--accent);color:var(--accent-ink);border-radius:999px;border:0;font-size:17px;letter-spacing:1px;box-shadow:0 6px 20px #e3b66638}
+@keyframes emberPulse{0%,100%{box-shadow:0 6px 20px #e3b66638}50%{box-shadow:0 8px 28px #f0c97f66}}
+.primary-button{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-width:220px;min-height:52px;padding:12px 28px;background:var(--accent);color:var(--accent-ink);border-radius:999px;border:0;font-size:17px;letter-spacing:1px;box-shadow:0 6px 20px #e3b66638;animation:emberPulse 3.2s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.primary-button{animation:none}}
 .primary-button:hover:not(:disabled){background:var(--accent-hi);transform:translateY(-1px)}
 .primary-button:active:not(:disabled){transform:translateY(0)}
 .primary-button>span:last-child{margin-left:2px;font-size:15px}

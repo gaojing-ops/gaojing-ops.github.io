@@ -74,6 +74,8 @@ class Gem {
     }
 
     draw(ctx) {
+        const t = (this.game && this.game.time) || 0;
+        const bob = this.collecting ? 0 : Math.sin(t * 4.5 + this.x * 0.08) * 1.8;
         // 磁吸拖尾
         if (this.collecting) {
             ctx.globalAlpha = 0.3;
@@ -83,7 +85,7 @@ class Gem {
             ctx.fill();
             ctx.globalAlpha = 1;
         }
-        drawGem(ctx, this.x, this.y, this.radius);
+        drawGem(ctx, this.x, this.y + bob, this.radius);
     }
 }
 
