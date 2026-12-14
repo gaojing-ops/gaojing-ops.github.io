@@ -59,6 +59,17 @@
 .folio-card small{color:var(--dim);font-size:11.5px;font-weight:400}
 .folio-card-meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;min-height:18px}
 .folio-badge{font-size:11px;line-height:1.5;font-weight:500;color:var(--muted);background:var(--surface-3);border-radius:999px;padding:1px 9px}
+.folio-badge.is-synergy{color:var(--accent-hi);background:#e3b66424;border:1px solid #e3b66455;font-weight:600}
+.folio-card.is-choice{cursor:pointer}
+.folio-card.is-choice:hover{transform:translateY(-1px)}
+.folio-mini-loadout{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px;margin:0 0 14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);font-size:12px;color:var(--muted)}
+.folio-mini-chips{display:flex;flex-wrap:wrap;gap:6px}
+.folio-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;background:var(--surface-3);color:var(--text);font-size:11.5px;font-weight:500}
+.folio-chip small{color:var(--accent-hi);font:600 10.5px var(--font-num)}
+.folio-chip.is-evolved{background:#e3b66420;border:1px solid #e3b66466}
+.folio-highlights{display:flex;flex-wrap:wrap;gap:8px;margin:-8px 0 18px}
+.folio-mvp{margin:20px 0 4px}
+.folio-mvp h3{font-size:15px;font-weight:600;color:var(--accent-hi);margin:0 0 10px}
 .folio-badge:empty{display:none}
 .folio-icon{display:block;width:44px;height:44px;flex-shrink:0;margin:0;background:var(--surface-3);border-radius:10px;transition:transform .12s ease}
 .folio-card.is-choice:hover .folio-icon,.folio-card.is-choice:active .folio-icon{transform:scale(1.08)}

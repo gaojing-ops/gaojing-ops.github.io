@@ -202,8 +202,12 @@ export function installWebHUD(runtime){
   if(p.weapons.length){
    card(ctx,10,this.height-48,p.weapons.length*30+10,36,false,10);
    for(let i=0;i<p.weapons.length;i++){
-    rrect(ctx,16+i*30,this.height-42,24,24,6);ctx.fillStyle='#1f2b26';ctx.fill();
-    art.drawIcon?.(ctx,p.weapons[i].id,17+i*30,this.height-41,22);
+    const w=p.weapons[i],ix=16+i*30,iy=this.height-42;
+    rrect(ctx,ix,iy,24,24,6);ctx.fillStyle='#1f2b26';ctx.fill();
+    art.drawIcon?.(ctx,w.id,ix+1,iy+1,22);
+    const lvl=w.def?.isFusion||w.evolved?'★':String(w.level||1);
+    ctx.fillStyle='#0d1311dd';rrect(ctx,ix+12,iy+13,12,11,3);ctx.fill();
+    ctx.textAlign='center';ctx.font=`700 9px ${NUM}`;ctx.fillStyle=lvl==='★'?'#f4dfa0':'#e7ece6';ctx.fillText(lvl,ix+18,iy+21.5);
    }
   }
   if(!layout.narrow){
