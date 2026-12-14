@@ -48,7 +48,9 @@ export function createCamp(runtime,platform,afterAction=()=>{}){
   const c=CHARACTERS[selected];name.textContent=c.name;description.textContent=HERO_COPY[selected]?.[1]||loreText(c.desc);
   if(runtime.catalogs){let skillCopy=root.querySelector('#camp-skill-copy');if(!skillCopy){skillCopy=document.createElement('div');skillCopy.id='camp-skill-copy';skillCopy.className='camp-skill-copy';summary.parentElement.after(skillCopy);}
    const skill=entry('skills',selected,runtime.catalogs.skills[selected]);skillCopy.innerHTML=`<strong>${escape(skill.name)} · 咏誓 · ${runtime.catalogs.skills[selected].cooldown} 秒冷却</strong><p>${escape(skill.desc)}</p><p>天生特性 · ${escape(TRAITS[selected]||loreText(c.passive))}</p>`;}
-  summary.textContent=`角色基础：生命 ${c.stats.maxHp} · 移速 ${c.stats.speed} · 伤害 ${Math.round(c.stats.might*100)}%`;
+  const startWeaponId=c.startWeapon;
+  const startWeaponName=startWeaponId&&runtime.catalogs?.weapons?.[startWeaponId]?entry('weapons',startWeaponId,runtime.catalogs.weapons[startWeaponId]).name:'';
+  summary.textContent=`${startWeaponName?`起手武器：${startWeaponName} · `:''}生命 ${c.stats.maxHp} · 移速 ${c.stats.speed} · 伤害 ${Math.round(c.stats.might*100)}%`;
   root.querySelector('#camp-start-hero').textContent=`以${c.name}的身份${gods?`，携${gods[game.selectedPatron].name}之誓`:""}，踏入长夜。`;
  }
  function refreshCurses(){
@@ -63,6 +65,13 @@ export function createCamp(runtime,platform,afterAction=()=>{}){
    input.addEventListener('change',()=>{if(input.checked)chosenCurses.add(curse.id);else chosenCurses.delete(curse.id);});label.append(input,text);curseList.append(label);
   }
   const record=root.querySelector('#camp-best');record.textContent=game.meta?.data?.totalRuns?`最高击败 ${game.meta.data.bestKills||0} · 已完成 ${game.meta.data.totalRuns} 次远征`:'等待第一位守夜者';
+  const shopBtn=document.querySelector?.('[data-camp-scene="shop"]');
+  if(shopBtn&&game.meta&&runtime.catalogs?.meta){
+   const chips=game.meta.data?.chips||0;
+   const affordable=runtime.catalogs.meta.filter(def=>game.meta.getLevel(def.id)<def.maxLevel&&chips>=game.meta.getCost(def)).length;
+   shopBtn.classList.toggle('has-upgrade',affordable>0);
+   shopBtn.setAttribute('data-affordable',affordable>0?String(affordable):'');
+  }
  }
  for(const button of modeButtons)button.addEventListener('click',()=>{
   mode=button.dataset.runMode;const buildButton=root.querySelector('#camp-build');if(buildButton)buildButton.hidden=mode!=='normal';for(const other of modeButtons)other.setAttribute('aria-pressed',String(other===button));

@@ -33,6 +33,8 @@ h1,h2,h3,.brand,.hero-card strong,.primary-button{font-family:var(--font-sans);f
 .site-header nav button{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);padding:7px 12px;border-radius:var(--radius-sm)}
 .site-header nav button:hover:not(:disabled){color:var(--text);background:var(--surface-2)}
 .site-header nav button span{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--surface-3);font-size:10px;color:var(--accent)}
+.site-header nav button.has-upgrade{color:var(--accent-hi);background:var(--accent-soft);border:1px solid var(--accent-line)}
+.site-header nav button.has-upgrade:after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent-hi);margin-left:2px}
 
 /* Game switcher */
 .game-switcher{background:var(--page)!important;border-bottom:1px solid var(--border)!important;padding:8px 20px!important;gap:8px!important}

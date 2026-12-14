@@ -185,7 +185,16 @@ export function installWebHUD(runtime){
    pillBar(ctx,left,box.y+36,bw,4,p.xp/p.maxXp,'#e3b664');
    ctx.textAlign='left';ctx.font=`500 10.5px ${SANS}`;ctx.fillStyle='#a0ada5';ctx.fillText(`${p.level} 阶 · 击败 ${p.kills.toLocaleString('zh-CN')}`,left,box.y+53);
    if(this.killCombo>=5){ctx.textAlign='right';ctx.fillStyle='#f0c97f';ctx.fillText(`连杀 ${this.killCombo}`,right,box.y+53);}
-   if(p.weapons.length){card(ctx,8,this.height-39,p.weapons.length*24+10,30,false,8);for(let i=0;i<p.weapons.length;i++)art.drawIcon?.(ctx,p.weapons[i].id,14+i*24,this.height-34,20);}
+   if(p.weapons.length){
+    card(ctx,8,this.height-39,p.weapons.length*24+10,30,false,8);
+    for(let i=0;i<p.weapons.length;i++){
+     const w=p.weapons[i],ix=14+i*24,iy=this.height-34;
+     art.drawIcon?.(ctx,w.id,ix,iy,20);
+     const lvl=w.def?.isFusion||w.evolved?'★':String(w.level||1);
+     ctx.fillStyle='#0d1311dd';rrect(ctx,ix+10,iy+11,10,9,2);ctx.fill();
+     ctx.textAlign='center';ctx.font=`700 8px ${NUM}`;ctx.fillStyle=lvl==='★'?'#f4dfa0':'#e7ece6';ctx.fillText(lvl,ix+15,iy+18);
+    }
+   }
    ctx.restore();this._drawDashButton(ctx);return;
   }
   const barX=box.x+66,barW=box.w-78,right=box.x+box.w-12,hp=hpNow,low=hp<.3;

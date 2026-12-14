@@ -137,6 +137,18 @@ class WorldScenery{
    if(x<0||y<0||x>w||y>h)continue;
    ctx.globalAlpha=.2+.2*Math.sin(this.time+f.v);ctx.fillStyle=this.palette.accentColor;ctx.beginPath();ctx.arc(x,y,f.s,0,TAU);ctx.fill();
   }
+  // Chapter-wide deterministic ambient motes (18 light particles, zero RNG, follows camera)
+  const driftX=this.style==='CryoRealm'?18:(this.style==='ToxicSwamp'?6:4);
+  const driftY=this.style==='CryoRealm'?24:(this.style==='ToxicSwamp'?-8:-14);
+  ctx.fillStyle=this.palette.accentColor;
+  for(let i=0;i<18;i++){
+   const seedA=i*137.5,seedB=i*293.1;
+   const px=(((seedA*11-camX*.45+this.time*driftX*(.7+(i%3)*.25))%w)+w)%w;
+   const py=(((seedB*7-camY*.45+this.time*driftY*(.7+((i+1)%3)*.25))%h)+h)%h;
+   const sz=1.2+(i%3)*.55;
+   ctx.globalAlpha=.14+.16*Math.sin(this.time*1.3+i*1.7);
+   ctx.beginPath();ctx.moveTo(px,py-sz);ctx.lineTo(px+sz*.8,py);ctx.lineTo(px,py+sz);ctx.lineTo(px-sz*.8,py);ctx.closePath();ctx.fill();
+  }
   ctx.globalAlpha=1;
  }
  visibleProps(camX,camY,w,h,player){
